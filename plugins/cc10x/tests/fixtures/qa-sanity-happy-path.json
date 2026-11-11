@@ -113,6 +113,8 @@
       "SCOPE_FENCE": "only the billing setting",
       "SCENARIOS_TOTAL": 3,
       "SCENARIOS_PASSED": 3,
+      "SCENARIOS_FAILED": 0,
+      "SCENARIOS_BLOCKED": 0,
       "TEARDOWN_STATUS": "clean",
       "STATE_LEDGER": [
         {

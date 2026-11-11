@@ -3979,6 +3979,15 @@ PP55H_CLAUSES = (
     "A non-empty `OUT_OF_RUN_WRITES` is `STATUS: FAIL` and outranks `SCENARIOS_BLOCKED > 0`.",
     "`NEXT_ACTION: \"abort\"` implies `STATUS: BLOCKED` or `STATUS: FAIL`, never `PASS`.",
     "and a fresh sanity run only after the named entries are restored",
+    # R-P2-1 / M3: the exit-path restore, the gate-with-leak FAIL, the unreadable ledger, the PASS preconditions
+    "Every exit path restores and reads back every changed ledger entry before it returns: readiness BLOCKED, a grant gate, an environment-blocked check, an abort.",
+    "A grant gate that carries a leak is therefore `STATUS: FAIL` with `NEXT_ACTION: \"complete\"`",
+    "it is `STATUS: FAIL` with `TEARDOWN_STATUS: not_run`, the ledger path in `LEAKED_RESOURCES`",
+    "`STATUS=PASS` requires `SCENARIOS_TOTAL` equal to the approved checklist total",
+    "`SCENARIOS_TOTAL == SCENARIOS_PASSED`, `SCENARIOS_BLOCKED=0`, `SCENARIOS_FAILED=0`, `TEARDOWN_STATUS=clean`, every `STATE_LEDGER` entry `restored: true`",
+    "`STATE_LEDGER` has one entry per plan `## Restore` row, each with `end_value == start_value`.",
+    # M5: a gate that carries stray writes but no leak
+    "A grant gate that carries a non-empty `OUT_OF_RUN_WRITES` but no leak is likewise `STATUS: FAIL` with `NEXT_ACTION: \"complete\"`, with the `GRANT_NEEDED` reported alongside it",
 )
 # (j) the omission window
 PP55J_START = re.compile(r"(?m)^#### Omissions in the sanity graph$")
@@ -4004,6 +4013,37 @@ PP55K_TOKENS = (
     "a fresh sanity run is offered only after the named entries are restored",
     # 4.2 D2: the unreadable-ledger path says the values are unavailable
     "the message says the start and current values are unavailable",
+    # H1: a leak re-dispatch keeps the baseline and the first run's stray writes
+    "it is re-recorded only after the user has adjudicated the stray writes a returned compare reported, and a leak re-dispatch is never that adjudication",
+    "The re-dispatch reopens this workflow's `qa-execute` task and keeps the baseline and the first run's `OUT_OF_RUN_WRITES`",
+    "a FAIL that carries stray writes stays a FAIL until the user adjudicates those writes",
+    "only a restore-only leak (empty `OUT_OF_RUN_WRITES`) can clear to PASS on re-dispatch",
+    # M2: the compare law
+    "**Never overwrite an existing baseline for this workflow:**",
+    "Any difference outside `.cc10x/` is a write the executor never declared: add it to `OUT_OF_RUN_WRITES`, force `STATUS: FAIL`",
+    "The executor's own `OUT_OF_RUN_WRITES`",
+    "is merged into the same list; non-empty forces FAIL",
+    "forbids PASS and forces `STATUS: BLOCKED` (`missing-input`): an unchecked compare is not a clean one",
+    "When `LEAKED_RESOURCES` is non-empty, or `TEARDOWN_STATUS` is `leaked` or `not_run`",
+    "whether or not any bug candidate exists, before any DEBUG offer",
+    "the same message names each `GRANT_NEEDED` entry and offers that same-workflow re-dispatch once the grant is given",
+    # M4: the worked consequence of the severity-only rule
+    "a compare gap on an executor `FAIL` leaves the `FAIL` as it is, and the gap is added to `COVERAGE_GAPS` alongside it",
+    # M5: a gate that carries stray writes but no leak
+    "a gate carrying only `OUT_OF_RUN_WRITES` (no leak) is likewise a `FAIL` with `NEXT_ACTION: \"complete\"`, the `GRANT_NEEDED` alongside and never `gate`",
+    # L3: the fingerprint pipeline fails visibly
+    "Run the fingerprint pipeline under `set -o pipefail`",
+    "a failed listing is the compare-could-not-run gap below, never an empty fingerprint",
+)
+# the resume window: the no-remediation bullet agrees with the leak re-dispatch (H1)
+PP55K_RESUME_START = re.compile(r"(?m)^#### Resume and refusal rules$")
+PP55K_RESUME_TOKENS = (
+    "**No remediation path.** A sanity run has no harness builder and no harness reviewer",
+    "the only re-dispatch is the same-workflow restore re-dispatch after a leak",
+)
+PP55K_POLICY_TOKENS = (
+    "a non-empty `OUT_OF_RUN_WRITES` is `FAIL`, a leak re-dispatch keeps the baseline and the first run's `OUT_OF_RUN_WRITES`",
+    "A gate carrying `OUT_OF_RUN_WRITES` but no leak is `FAIL` with `NEXT_ACTION: complete`",
 )
 PP55K_ORDER = (
     "before any DEBUG offer**",
@@ -8344,10 +8384,14 @@ def main() -> int:
                 f"{phase}: the task does not end `Denied reads: {{quarantine}}`, the ## Grants block, "
                 f"then its {'acting' if phase in PP55_ACTING else 'planning'} sentence"
             )
-    edges55 = {
-        m.group(1): [x.strip() for x in m.group(2).split(",")]
-        for m in PP55E_EDGE.finditer(ref_dec55)
-    }
+    edge_hits55 = [
+        (m.group(1), [x.strip() for x in m.group(2).split(",")]) for m in PP55E_EDGE.finditer(ref_dec55)
+    ]
+    edges55 = dict(edge_hits55)
+    edge_ids55 = [k for k, _ in edge_hits55]
+    dup_edges55 = sorted({k for k in edge_ids55 if edge_ids55.count(k) != 1})
+    if dup_edges55:
+        pp55e_faults.append(f"blockedBy edge declared more than once for {dup_edges55}")
     if edges55 != PP55E_EDGES:
         pp55e_faults.append(f"blockedBy edges {edges55} != {PP55E_EDGES}")
     gate55, gate55_fault = _pp41_window(
@@ -8553,6 +8597,14 @@ def main() -> int:
             pp55k_faults.append(
                 f"the bug_candidates_recorded write must precede the DEBUG offer ({o1}, {o2})"
             )
+    resume_at55 = PP55K_RESUME_START.search(ref_norm55)
+    if not resume_at55:
+        pp55k_faults.append("the sanity resume window is missing")
+    else:
+        resume_flat55 = _flat(ref_norm55[resume_at55.start():])
+        pp55k_faults += [
+            f"resume window missing {t[:70]!r}" for t in PP55K_RESUME_TOKENS if t not in resume_flat55
+        ]
     if len(re.findall(r"(?m)^BUG_CANDIDATES:", agent_yaml55)) != 1:
         pp55k_faults.append("the agent contract YAML does not carry BUG_CANDIDATES exactly once")
     policy55 = _normative(HOOK_POLICY.read_text(encoding="utf-8"))
@@ -8564,6 +8616,10 @@ def main() -> int:
             pp55k_faults.append(
                 f"the policy row must say {PP55K_POLICY_SENTENCE!r} and never {PP55K_POLICY_STALE!r}"
             )
+        pp55k_faults += [
+            f"the policy row is missing {t[:70]!r}"
+            for t in PP55K_POLICY_TOKENS if _flat(t) not in _flat(policy_rows55[0])
+        ]
         if "`qa.bug_candidates`" not in policy_rows55[0]:
             pp55k_faults.append("the policy row does not carry the qa.bug_candidates persistence rule")
     check(

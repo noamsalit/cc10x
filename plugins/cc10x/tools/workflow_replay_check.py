@@ -1474,10 +1474,6 @@ def check_qa_sanity_happy_path(fixture: dict[str, Any]) -> None:
             not dangling,
             f"{label}: {key} blockedBy names {dangling}, which are not in the graph (dangling blocker)",
         )
-    require(
-        "qa_preflight" not in tasks["qa_execute"]["blockedBy"],
-        f"{label}: qa_execute must not be blocked by qa_preflight",
-    )
     phases = [t["phase"] for t in tasks.values()]
     require(
         phases == list(QA_SANITY_PHASES),
@@ -1495,7 +1491,10 @@ def check_qa_sanity_happy_path(fixture: dict[str, Any]) -> None:
         )
     contract = fixture["agent_outputs"]["qa_execute_contract"]
     require(contract["STATUS"] == "PASS", f"{label}: the executor contract must be PASS for a passed run")
-    require(contract["SCOPE_FENCE"], f"{label}: the executor contract must echo SCOPE_FENCE")
+    require(
+        contract["SCOPE_FENCE"] == fence,
+        f"{label}: SCOPE_FENCE must equal qa.scope_fence, got {contract['SCOPE_FENCE']!r}",
+    )
     require("BUG_CANDIDATES" in contract, f"{label}: the executor contract must carry BUG_CANDIDATES")
     require(
         contract["BUG_CANDIDATES"] == qa["bug_candidates"],
@@ -1504,6 +1503,38 @@ def check_qa_sanity_happy_path(fixture: dict[str, Any]) -> None:
     require(
         contract["TEARDOWN_STATUS"] == "clean" and all(e["restored"] for e in contract["STATE_LEDGER"]),
         f"{label}: a PASS needs a clean restore with every STATE_LEDGER entry restored",
+    )
+    ledger = contract["STATE_LEDGER"]
+    require(
+        isinstance(ledger, list) and bool(ledger),
+        f"{label}: STATE_LEDGER must be a non-empty list for a PASS (an empty ledger proves no restore)",
+    )
+    require(
+        all(e["end_value"] == e["start_value"] for e in ledger),
+        f"{label}: a PASS needs end_value == start_value for every STATE_LEDGER entry",
+    )
+    require(
+        contract["OUT_OF_RUN_WRITES"] == [],
+        f"{label}: a PASS needs OUT_OF_RUN_WRITES must be empty, got {contract['OUT_OF_RUN_WRITES']!r}",
+    )
+    approvals = [e for e in artifact["status_history"] if e.get("event") == "test_plan_approved"]
+    require(
+        len(approvals) == 1,
+        f"{label}: a sanity PASS needs one test_plan_approved event, found {len(approvals)}",
+    )
+    checklist_total = approvals[0].get("checklist_total")
+    require(
+        isinstance(checklist_total, int) and not isinstance(checklist_total, bool) and checklist_total > 0,
+        f"{label}: the test_plan_approved event must carry a positive integer checklist_total",
+    )
+    require(
+        contract["SCENARIOS_TOTAL"] == contract["SCENARIOS_PASSED"] == checklist_total,
+        f"{label}: a PASS needs SCENARIOS_TOTAL == SCENARIOS_PASSED == checklist_total "
+        f"({contract['SCENARIOS_TOTAL']!r}, {contract['SCENARIOS_PASSED']!r}, {checklist_total!r})",
+    )
+    require(
+        contract["SCENARIOS_BLOCKED"] == 0 and contract["SCENARIOS_FAILED"] == 0,
+        f"{label}: a PASS needs SCENARIOS_BLOCKED and SCENARIOS_FAILED must be 0",
     )
 
 

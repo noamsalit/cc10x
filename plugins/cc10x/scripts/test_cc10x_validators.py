@@ -1032,6 +1032,49 @@ def _sanity_half_kept_replan(d):
     }
 
 
+def _sanity_contract(d):
+    return d["agent_outputs"]["qa_execute_contract"]
+
+
+def _sanity_stray_write(d):
+    _sanity_contract(d)["OUT_OF_RUN_WRITES"] = ["tracker comment created outside the checklist"]
+
+
+def _sanity_one_blocked(d):
+    _sanity_contract(d)["SCENARIOS_BLOCKED"] = 1
+
+
+def _sanity_one_failed(d):
+    _sanity_contract(d)["SCENARIOS_FAILED"] = 1
+
+
+def _sanity_total_not_passed(d):
+    _sanity_contract(d)["SCENARIOS_PASSED"] = 2
+
+
+def _sanity_checklist_total_mismatch(d):
+    for event in d["starting_artifact"]["status_history"]:
+        if event["event"] == "test_plan_approved":
+            event["checklist_total"] = 4
+
+
+def _sanity_no_approval_event(d):
+    history = d["starting_artifact"]["status_history"]
+    history[:] = [e for e in history if e["event"] != "test_plan_approved"]
+
+
+def _sanity_end_differs_but_restored(d):
+    _sanity_contract(d)["STATE_LEDGER"][0]["end_value"] = "annual"
+
+
+def _sanity_empty_ledger(d):
+    _sanity_contract(d)["STATE_LEDGER"] = []
+
+
+def _sanity_fence_mismatch(d):
+    _sanity_contract(d)["SCOPE_FENCE"] = "the whole billing area"
+
+
 def _foreign_task(d):
     d["relevant_tasks"]["a_builder"]["wf"] = d["other_artifact"]["workflow_id"]
 
@@ -1221,6 +1264,15 @@ L1_MUTATIONS = [
     ("qa-sanity-happy-path.json", _sanity_execute_blocked_by_preflight, "dangling blocker"),
     ("qa-sanity-happy-path.json", _sanity_execute_blocked_by_deleted_replan, "dangling blocker"),
     ("qa-sanity-happy-path.json", _sanity_half_kept_replan, "half-kept branch"),
+    ("qa-sanity-happy-path.json", _sanity_stray_write, "OUT_OF_RUN_WRITES must be empty"),
+    ("qa-sanity-happy-path.json", _sanity_one_blocked, "SCENARIOS_BLOCKED and SCENARIOS_FAILED must be 0"),
+    ("qa-sanity-happy-path.json", _sanity_one_failed, "SCENARIOS_BLOCKED and SCENARIOS_FAILED must be 0"),
+    ("qa-sanity-happy-path.json", _sanity_total_not_passed, "SCENARIOS_TOTAL == SCENARIOS_PASSED"),
+    ("qa-sanity-happy-path.json", _sanity_checklist_total_mismatch, "SCENARIOS_TOTAL == SCENARIOS_PASSED"),
+    ("qa-sanity-happy-path.json", _sanity_no_approval_event, "needs one test_plan_approved event"),
+    ("qa-sanity-happy-path.json", _sanity_end_differs_but_restored, "end_value == start_value"),
+    ("qa-sanity-happy-path.json", _sanity_empty_ledger, "STATE_LEDGER must be a non-empty list"),
+    ("qa-sanity-happy-path.json", _sanity_fence_mismatch, "SCOPE_FENCE must equal qa.scope_fence"),
     ("remfix-gate.json", _pop_remfix_field("COVERING_TESTS"), "REM-FIX report missing COVERING_TESTS"),
     ("remfix-gate.json", _empty_remfix_field("COVERING_TESTS"), "REM-FIX report empty COVERING_TESTS"),
     ("remfix-gate.json", _pop_remfix_field("TEST_COMMAND"), "REM-FIX report missing TEST_COMMAND"),
