@@ -113,14 +113,24 @@ def frontmatter_skills_are(*expected: str):
 
 
 def frontmatter_tools_exclude(tool: str):
-    """True only when frontmatter has a parseable `tools:` scalar and `tool` is not one of its entries."""
+    """True only when frontmatter has a parseable `tools:` scalar and `tool` is not one of its entries.
+
+    An agent with no `tools:` allowlist and a parseable `disallowedTools:` denylist
+    (the sanity executor: every session tool reaches it) excludes `tool` exactly
+    when the denylist names it. No `tools:` and no `disallowedTools:`, or both
+    present, stays False: neither shape then states what the agent holds.
+    """
 
     def check(text: str) -> bool:
         try:
-            listed = fm_scalar(parse_frontmatter(text), "tools")
+            front = parse_frontmatter(text)
+            listed = fm_scalar(front, "tools")
+            denied = fm_scalar(front, "disallowedTools")
         except FrontmatterError:
             return False
-        return listed is not None and tool not in [item.strip() for item in listed.split(",")]
+        if listed is None:
+            return denied is not None and tool in [item.strip() for item in denied.split(",")]
+        return denied is None and tool not in [item.strip() for item in listed.split(",")]
 
     return check
 
@@ -158,6 +168,7 @@ PRELOAD_TABLE = {
     "qa-executor": ("agent-common", "qa-strategy", "verification"),
     "qa-harness-builder": ("agent-common", "qa-strategy", "verification"),
     "qa-researcher": ("agent-common", "qa-strategy"),
+    "qa-sanity-executor": ("agent-common", "qa-strategy", "verification"),
     "researcher": ("agent-common",),
     "triage-agent": ("agent-common", "domain-modeling"),
 }
@@ -174,6 +185,7 @@ POLICY_TABLE_AGENTS = (
     "architecture-scanner",
     "qa-harness-builder",
     "qa-executor",
+    "qa-sanity-executor",
 )
 
 

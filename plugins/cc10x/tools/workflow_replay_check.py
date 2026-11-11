@@ -72,6 +72,24 @@ QA_ROUTE_PHASES = (
     "memory-finalize",
 )
 
+# The sanity scope's graph in its PRUNED shape: a pass-1 PASS deletes qa_re_plan and
+# qa_plan_review_pass2, so qa_execute is left blocked on qa_plan_review alone (never
+# the three-blocker creation shape, which would name two tasks that no longer exist).
+QA_SANITY_BLOCKERS = {
+    "qa_research": [],
+    "qa_plan": ["qa_research"],
+    "qa_plan_review": ["qa_plan"],
+    "qa_execute": ["qa_plan_review"],
+    "memory_finalize": ["qa_execute"],
+}
+QA_SANITY_PHASES = (
+    "qa-research",
+    "qa-plan",
+    "qa-plan-review",
+    "qa-execute",
+    "memory-finalize",
+)
+
 REQUIRED_SCENARIO_KEYS = (
     "name",
     "given",
@@ -1427,6 +1445,68 @@ def check_qa_route_happy_path(fixture: dict[str, Any]) -> None:
     require(qa["qa_scope"] in {"probe", "standard"}, f"{label}: qa_scope must be probe|standard")
 
 
+def check_qa_sanity_happy_path(fixture: dict[str, Any]) -> None:
+    label = "qa-sanity-happy-path"
+    artifact = fixture["starting_artifact"]
+    tasks = fixture["relevant_tasks"]
+    require(artifact["workflow_type"] == "QA", f"{label}: wrong workflow type")
+    validate_finalized_once(label, artifact)
+    require(artifact["proof_status"] == "passed", f"{label}: finished QA must record proof_status passed")
+    qa = artifact["qa"]
+    require(qa["qa_scope"] == "sanity", f"{label}: qa_scope must be sanity, got {qa['qa_scope']!r}")
+    fence = qa.get("scope_fence")
+    require(isinstance(fence, str) and bool(fence.strip()), f"{label}: qa.scope_fence must be a non-empty string")
+    require(
+        artifact["results"].get("topology") is None,
+        f"{label}: results.topology must be null (sanity runs no resolve and skips the topology gate)",
+    )
+    require(
+        not any(t["phase"] == "qa-preflight" for t in tasks.values()) and "qa_preflight" not in tasks,
+        f"{label}: sanity has no qa-preflight task (the executor's readiness check replaces it)",
+    )
+    require(
+        ("qa_re_plan" in tasks) == ("qa_plan_review_pass2" in tasks),
+        f"{label}: qa_re_plan and qa_plan_review_pass2 are one branch, but only one of them is present (half-kept branch)",
+    )
+    for key, task in tasks.items():
+        dangling = [b for b in task["blockedBy"] if b not in tasks]
+        require(
+            not dangling,
+            f"{label}: {key} blockedBy names {dangling}, which are not in the graph (dangling blocker)",
+        )
+    require(
+        "qa_preflight" not in tasks["qa_execute"]["blockedBy"],
+        f"{label}: qa_execute must not be blocked by qa_preflight",
+    )
+    phases = [t["phase"] for t in tasks.values()]
+    require(
+        phases == list(QA_SANITY_PHASES),
+        f"{label}: QA sanity phases {phases} != {list(QA_SANITY_PHASES)}",
+    )
+    for key, task in tasks.items():
+        require(
+            task["wf"] == artifact["workflow_id"],
+            f"{label}: {key} carries wf {task['wf']}, expected {artifact['workflow_id']}",
+        )
+        require(task["status"] == "completed", f"{label}: {key} must be completed")
+        require(
+            task["blockedBy"] == QA_SANITY_BLOCKERS[key],
+            f"{label}: {key} blockedBy {task['blockedBy']} != {QA_SANITY_BLOCKERS[key]}",
+        )
+    contract = fixture["agent_outputs"]["qa_execute_contract"]
+    require(contract["STATUS"] == "PASS", f"{label}: the executor contract must be PASS for a passed run")
+    require(contract["SCOPE_FENCE"], f"{label}: the executor contract must echo SCOPE_FENCE")
+    require("BUG_CANDIDATES" in contract, f"{label}: the executor contract must carry BUG_CANDIDATES")
+    require(
+        contract["BUG_CANDIDATES"] == qa["bug_candidates"],
+        f"{label}: qa.bug_candidates must equal the executor's BUG_CANDIDATES verbatim",
+    )
+    require(
+        contract["TEARDOWN_STATUS"] == "clean" and all(e["restored"] for e in contract["STATE_LEDGER"]),
+        f"{label}: a PASS needs a clean restore with every STATE_LEDGER entry restored",
+    )
+
+
 REMFIX_EXECUTOR_STATUS = {"component-builder": "PASS", "bug-investigator": "FIXED"}
 
 
@@ -1819,6 +1899,7 @@ CHECKS = {
     "verify-fail-closed.json": check_verify_fail_closed,
     "latency-telemetry.json": check_latency_telemetry,
     "qa-route-happy-path.json": check_qa_route_happy_path,
+    "qa-sanity-happy-path.json": check_qa_sanity_happy_path,
     "remfix-gate.json": check_remfix_gate,
     "multi-phase-memory-finalize.json": check_multi_phase_memory_finalize,
     "multi-phase-resume-events.json": check_multi_phase_resume_events,

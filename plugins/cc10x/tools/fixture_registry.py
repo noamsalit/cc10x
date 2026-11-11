@@ -54,6 +54,7 @@ REQUIRED_FIXTURES = (
     "verify-fail-closed.json",
     "latency-telemetry.json",
     "qa-route-happy-path.json",
+    "qa-sanity-happy-path.json",
     "remfix-gate.json",
     "multi-phase-memory-finalize.json",
     "multi-phase-resume-events.json",

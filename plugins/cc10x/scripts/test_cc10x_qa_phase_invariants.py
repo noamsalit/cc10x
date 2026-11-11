@@ -2689,9 +2689,11 @@ PP40_HEADING = re.compile(r"^## (\d+[a-z]?)\. (.+)$", re.M)
 # Re-measured at dcee43c + step 0c: the 8 lines of 0c moved the line from
 # 120 to 128 after #94 (the citations other comments in this file call `:119`).
 # Re-measured with the 0b recall bullet: 128 -> 129; the 0c resume bullet: 130.
+# Re-measured when the sanity selection paragraph landed before 0a: 130 -> 133
+# (one paragraph, three lines down; the citations themselves did not change).
 PP40_UNDESCRIPTIVE = {
-    ("qa-workflow.md", 134, "3"),   # "wave count and in the"  vs  ## 3. Build order
-    ("qa-workflow.md", 134, "2"),   # "id rollups"             vs  ## 2. Coverage plan
+    ("qa-workflow.md", 137, "3"),   # "wave count and in the"  vs  ## 3. Build order
+    ("qa-workflow.md", 137, "2"),   # "id rollups"             vs  ## 2. Coverage plan
 }
 # There is no exclusion list. The seven unprefixed `§N` in
 # `qa-harness-builder.md`'s 64-71 table fall into the NO-PREFIX branch already --
@@ -3872,6 +3874,143 @@ PP54_FLOW_ORDER = (
 PP54_AGENT_ROW = re.compile(r"(?m)^\| \*\*qa-researcher\*\* \|.*$")
 PP54_AGENT_TOKEN = "behaviour-varying surface"
 PP54_FENCE = "```"
+
+
+# ---------------------------------------------------------------- PP-55
+# The sanity scope (qa_scope=sanity): a lean run with no harness. Its law is a
+# selection paragraph in qa-workflow.md, a reference file with its own graph, a
+# denylist agent and a checklist template. (a) selection, (b) overrides and the
+# whole-token path spelling, (c) the fence reaches every dispatch, (d) template
+# and plan scaffold, (e) graph, census, tail, gate, cursor, (f) frontmatter,
+# (g) dispatcher rows, (h) agent law, (i) grant-duty reach, (j) omission
+# rationale, (k) the bug-candidate handoff and the router-side carry-over fixes.
+PP55_REF = ROUTER / "references" / "qa-sanity-workflow.md"
+PP55_AGENT = PLUGIN / "agents" / "qa-sanity-executor.md"
+PP55_TEMPLATE = PLUGIN / "templates" / "qa-sanity-plan.template.md"
+PP55_SELECTION_START = re.compile(r"(?m)^\*\*Sanity selection and overrides")
+PP55_0A = re.compile(r"(?m)^0a\. \*\*Capability discovery")
+PP55_PARA_END = re.compile(r"(?m)^$")
+PP55_WORDS = ("`lean`", "`sanity`", "`E2E sanity`", "`no harness`")
+# every operative token of the selection paragraph (a)
+PP55A_TOKENS = (
+    "`qa.qa_scope`",
+    "No request size, heuristic or escalation ever selects sanity",
+    "a sanity run never escalates to `standard`",
+)
+# (b) the override list, one token per override
+PP55B_TOKENS = (
+    "the same single question also asks the fence",
+    "`qa.scope_fence`",
+    "never inside `qa.negotiation`",
+    "runs no `resolve` call",
+    "`results.topology` stays null",
+    "the environment topology gate before `qa-plan` is skipped",
+    "step 2 does not ask which ticket or spec",
+    "sanity adds no sanity-specific question at 0c",
+    "never means \"no question\"",
+    "A sanity workflow never gets `re-qa-execute`",
+)
+PP55_REF_SPELLING = "skills/cc10x-router/references/qa-sanity-workflow.md"
+PP55_SKILL_SPELLING = "references/qa-sanity-workflow.md"
+PP55_REF_TOKEN = re.compile(r"[A-Za-z0-9_./-]*qa-sanity-workflow\.md")
+PP55_STEP1_BULLET = re.compile(r"(?m)^\s*- \*\*`sanity`\*\*.*$")
+PP55_AGENT_PHASES = (
+    "qa-research", "qa-plan", "qa-plan-review", "qa-re-plan", "qa-plan-review-2", "qa-execute",
+)
+PP55_ACTING = frozenset({"qa-research", "qa-execute"})
+PP55_FENCE_LINE = "Scope fence: {qa.scope_fence}"
+PP55D_HEADINGS = (
+    "## Scope fence", "## Checks", "## DB and log observation points", "## Restore", "## Totals",
+)
+PP55D_CP = re.compile(
+    r'cp \\"[^"\n]*templates/qa-sanity-plan\.template\.md\\" \.cc10x/qa/\{workflow_uuid\}/test-plan\.md'
+)
+PP55D_PLAN_TOKENS = (
+    "Write ONLY .cc10x/qa/{workflow_uuid}/test-plan.md",
+    "Do NOT write env-plan.md, harness files, test code or anything under docs/plans/",
+    "Every check names its observation point",
+)
+PP55D_REVIEW_TOKENS = ("Do NOT ask for waves, tiers, coverage rollups or an env-plan.md",)
+# (e) the creation-shape blocker edges of the sanity graph, in order
+PP55E_EDGE = re.compile(r"TaskUpdate\(\{ taskId: (\w+), addBlockedBy: \[([^\]]*)\] \}\)")
+PP55E_EDGES = {
+    "qa_plan_task_id": ["researcher_task_id_{source}", "..."],
+    "qa_plan_review_task_id": ["qa_plan_task_id"],
+    "qa_replan_task_id": ["qa_plan_review_task_id"],
+    "qa_plan_review_pass2_task_id": ["qa_replan_task_id"],
+    "qa_execute_task_id": [
+        "qa_plan_review_task_id", "qa_replan_task_id", "qa_plan_review_pass2_task_id",
+    ],
+    "memory_task_id": ["qa_execute_task_id"],
+}
+PP55E_GATE_START = re.compile(r"(?m)^\*\*Test-plan approval gate")
+PP55E_GATE_END = re.compile(r"(?m)^#### Execute$")
+PP55E_GATE_TOKENS = ("Do not unblock `qa_execute_task_id`",)
+PP55E_REVIEW_START = re.compile(r"(?m)^#### Review, sweep and the approval gate$")
+PP55E_PRUNE_TOKENS = (
+    "after a pass-1 `PASS` prune it is left blocked on `[qa_plan_review_task_id]` alone",
+    "on `FINDINGS` it stays blocked on all three",
+)
+PP55E_CURSOR = 'phase_cursor="qa-execute"'
+PP55E_CURSOR_TOKENS = ("bare `qa` value", "no `qa-preflight`", "BEFORE dispatching `qa-execute`")
+# (f) a witness holds every session tool minus these; it must still hold these
+PP55F_DENY_MUST = (
+    "Edit", "NotebookEdit", "Agent", "Task", "TaskCreate", "TaskUpdate", "TaskGet",
+    "TaskList", "TaskStop", "TaskOutput", "AskUserQuestion", "EnterPlanMode",
+    "ExitPlanMode", "EnterWorktree", "ExitWorktree",
+)
+PP55F_DENY_NEVER = (
+    "Read", "Write", "Bash", "ToolSearch", "Glob", "Grep", "WebFetch", "WebSearch",
+)
+PP55F_SKILLS = ("cc10x:agent-common", "cc10x:qa-strategy", "cc10x:verification")
+# (g) the two SKILL.md section 7 rows
+PP55G_EXECUTE_ROW = re.compile(r"(?m)^\| `qa-execute` \|.*$")
+PP55G_REEXECUTE_ROW = re.compile(r"(?m)^\| `re-qa-execute` \|.*$")
+# (h) operative clauses of the agent, each present exactly once in its body
+PP55H_CLAUSES = (
+    "A missing environment, credential or tool is `STATUS: BLOCKED` with failure class `missing-input`, never PASS and never FAIL.",
+    "**Record `STATE_LEDGER` before changing anything, and durably.**",
+    "then read each one back and compare it with its start value",
+    "any ledger entry that does not read back equal to its start value is a FAIL",
+    "makes the run a FAIL (`TEST_CODE_TOUCHED` or `PRODUCT_CODE_TOUCHED` set true)",
+    "A checklist row outside the fence is not executed",
+    "Your write surface is **the report and run artifacts only**",
+    "You write no harness and no test code",
+    "A non-empty `OUT_OF_RUN_WRITES` is `STATUS: FAIL` and outranks `SCENARIOS_BLOCKED > 0`.",
+    "`NEXT_ACTION: \"abort\"` implies `STATUS: BLOCKED` or `STATUS: FAIL`, never `PASS`.",
+    "and a fresh sanity run only after the named entries are restored",
+)
+# (j) the omission window
+PP55J_START = re.compile(r"(?m)^#### Omissions in the sanity graph$")
+PP55J_END = re.compile(r"(?m)^#### Resume and refusal rules$")
+PP55J_TOKENS = (
+    "qa-preflight", "qa-build", "qa-review", "qa-hunt", "env-plan.md",
+    "build_scope=trivial", "readiness check", "plan review", "approval gate",
+    "evidence protocol", "re-qa-execute",
+)
+PP55J_MIN_BYTES = 1800
+# (k) the execute window and the carry-over fixes
+PP55K_START = re.compile(r"(?m)^#### Execute$")
+PP55K_END = PP55J_START
+PP55K_TOKENS = (
+    "**On `qa-sanity-executor` return, write its `BUG_CANDIDATES` verbatim into the workflow artifact at `qa.bug_candidates` and append a `bug_candidates_recorded` event, before any DEBUG offer**",
+    "The router offers DEBUG from `qa.bug_candidates` whenever `BUG_CANDIDATES` is non-empty",
+    # 4.2 C2: the fingerprint command excludes the run's own directory
+    "`git ls-files -o --exclude-standard -z -- . ':!.cc10x' | xargs -0 -r shasum`",
+    # 4.2 C3: a forced status only raises severity
+    "**A status the router forces only raises severity** (BLOCKED to FAIL), never lowers it",
+    # 4.2 C1: re-dispatch the same workflow, a fresh run only after the restore
+    "After a leak the router offers a re-dispatch of the SAME workflow",
+    "a fresh sanity run is offered only after the named entries are restored",
+    # 4.2 D2: the unreadable-ledger path says the values are unavailable
+    "the message says the start and current values are unavailable",
+)
+PP55K_ORDER = (
+    "before any DEBUG offer**",
+    "The router offers DEBUG from `qa.bug_candidates`",
+)
+PP55K_POLICY_SENTENCE = "(an unchecked out-of-run-writes compare is one)"
+PP55K_POLICY_STALE = "a failed out-of-run-writes compare"
 
 
 def _yaml_enum_offers(line: str, token: str) -> bool:
@@ -8034,6 +8173,408 @@ def main() -> int:
         f"their description cell under their own table header, and the README qa-researcher "
         f"agent row names behaviour-varying surface"
         + ("" if not pp54_faults else " -- " + "; ".join(pp54_faults)),
+    )
+
+    # ---------------------------------------------------------------- PP-55
+    # The sanity scope. Every window is sliced with _pp41_window (start anchor
+    # exactly once, end searched after it) over the decommented or normative
+    # text, so a deleted clause, a moved paragraph or a respelled path reds a
+    # named assertion instead of leaving a whole-file substring green.
+    def _flat(text: str) -> str:
+        return " ".join(text.split())
+
+    qa_raw55 = QA_WORKFLOW.read_text(encoding="utf-8")
+    qa_norm55 = _normative(qa_raw55)
+    qa_dec55 = _decommented(qa_raw55)
+    ref_raw55 = PP55_REF.read_text(encoding="utf-8") if PP55_REF.is_file() else ""
+    ref_norm55 = _normative(ref_raw55)
+    ref_dec55 = _decommented(ref_raw55)
+    agent_raw55 = PP55_AGENT.read_text(encoding="utf-8") if PP55_AGENT.is_file() else ""
+    skill_raw55 = SKILL_MD.read_text(encoding="utf-8")
+
+    # (a) selection
+    pp55a_faults: list[str] = []
+    pp55a_win, pp55a_fault = _pp41_window(
+        qa_norm55, PP55_SELECTION_START, PP55_PARA_END, "sanity selection paragraph"
+    )
+    if pp55a_fault:
+        pp55a_faults.append(pp55a_fault)
+    else:
+        sel_at = PP55_SELECTION_START.search(qa_norm55)
+        zero_a = PP55_0A.search(qa_norm55)
+        if not (sel_at and zero_a and sel_at.start() < zero_a.start()):
+            pp55a_faults.append("the selection paragraph is not before step 0a")
+        flat = _flat(pp55a_win)
+        pp55a_faults += [f"missing selection word {w}" for w in PP55_WORDS if w not in flat]
+        pp55a_faults += [f"missing {t!r}" for t in PP55A_TOKENS if t not in flat]
+        sentences = re.split(r"(?<=[.;:])\s+", flat)
+        smoke_s = [s for s in sentences if "smoke" in s]
+        if not smoke_s:
+            pp55a_faults.append("no does-not-select clause for `smoke` / `smoke test`")
+        pp55a_faults += [
+            f"a `smoke` occurrence outside a does-not-select clause: {s[:60]!r}"
+            for s in smoke_s if "do not select" not in s
+        ]
+    check(
+        "PP-55(a)",
+        not pp55a_faults,
+        f"{QA_WORKFLOW.name}: one selection paragraph ({len(pp55a_win.encode('utf-8'))}B, _normative) "
+        f"before 0a naming the four words, `smoke` only inside a does-not-select clause, "
+        f"the no-heuristic and no-escalation clause and qa.qa_scope"
+        + ("" if not pp55a_faults else " -- " + "; ".join(pp55a_faults)),
+    )
+
+    # (b) overrides and the whole-token path spelling
+    pp55b_faults: list[str] = []
+    if pp55a_fault:
+        pp55b_faults.append(pp55a_fault)
+    else:
+        flat = _flat(pp55a_win)
+        pp55b_faults += [f"selection paragraph missing {t!r}" for t in PP55B_TOKENS if t not in flat]
+        if "the only question" in flat:
+            pp55b_faults.append("the paragraph claims 0c is `the only question`")
+        if PP55_REF_SPELLING not in flat:
+            pp55b_faults.append(f"the paragraph does not spell the reference {PP55_REF_SPELLING}")
+    qa_tokens55 = PP55_REF_TOKEN.findall(qa_dec55)
+    if not qa_tokens55:
+        pp55b_faults.append("PRECONDITION failed: no qa-sanity-workflow.md token in qa-workflow.md")
+    pp55b_faults += [
+        f"qa-workflow.md spells the reference {t!r}, not {PP55_REF_SPELLING!r}"
+        for t in qa_tokens55 if t != PP55_REF_SPELLING
+    ]
+    bullets55 = PP55_STEP1_BULLET.findall(qa_norm55)
+    if len(bullets55) != 1:
+        pp55b_faults.append(f"the step-1 `sanity` bullet occurs {len(bullets55)} times, need 1")
+    elif PP55_REF_SPELLING not in bullets55[0] or not PP55_REF_TOKEN.findall(bullets55[0]) == [PP55_REF_SPELLING]:
+        pp55b_faults.append("the step-1 `sanity` bullet does not carry the reference spelling")
+    skill_tokens55 = PP55_REF_TOKEN.findall(_decommented(skill_raw55))
+    if not skill_tokens55:
+        pp55b_faults.append("PRECONDITION failed: no qa-sanity-workflow.md token in SKILL.md")
+    pp55b_faults += [
+        f"SKILL.md spells the reference {t!r}, not {PP55_SKILL_SPELLING!r}"
+        for t in skill_tokens55 if t != PP55_SKILL_SPELLING
+    ]
+    check(
+        "PP-55(b)",
+        not pp55b_faults,
+        f"the override list is operative in the selection paragraph ({len(PP55B_TOKENS)} tokens, "
+        f"no `the only question`); all {len(qa_tokens55)} qa-workflow.md and {len(skill_tokens55)} "
+        f"SKILL.md reference tokens equal their own whole spelling (compared as whole tokens, not "
+        f"substrings); the step-1 bullet exists once"
+        + ("" if not pp55b_faults else " -- " + "; ".join(pp55b_faults)),
+    )
+
+    # (c) the fence reaches every dispatch and the agent contract
+    pp55c_faults: list[str] = []
+    pp55_lines = _dispatch_lines(ref_dec55)
+    for phase in PP55_AGENT_PHASES:
+        _, task = pp55_lines.get(phase, ("", ""))
+        if not task:
+            pp55c_faults.append(f"{phase}: no dispatch line in the sanity reference")
+            continue
+        if task.count(PP55_FENCE_LINE) != 1:
+            pp55c_faults.append(f"{phase}: `{PP55_FENCE_LINE}` occurs {task.count(PP55_FENCE_LINE)} times, need 1")
+        elif task.find(PP55_FENCE_LINE) > task.find("Denied reads:"):
+            pp55c_faults.append(f"{phase}: the fence line comes after `Denied reads:`")
+    agent_dec55 = _decommented(agent_raw55)
+    agent_yaml55, agent_yaml_fault55 = _pp41_window(
+        agent_dec55, PP50C_YAML_START, PP50C_YAML_END, "sanity agent contract YAML"
+    )
+    if agent_yaml_fault55:
+        pp55c_faults.append(agent_yaml_fault55[:90])
+    elif len(re.findall(r"(?m)^SCOPE_FENCE:", agent_yaml55)) != 1:
+        pp55c_faults.append("the agent contract YAML does not carry SCOPE_FENCE exactly once")
+    check(
+        "PP-55(c)",
+        not pp55c_faults,
+        f"each of the {len(PP55_AGENT_PHASES)} sanity agent dispatches carries `{PP55_FENCE_LINE}` "
+        f"once, before Denied reads; the agent contract YAML carries SCOPE_FENCE"
+        + ("" if not pp55c_faults else " -- " + "; ".join(pp55c_faults)),
+    )
+
+    # (d) template and plan scaffold
+    pp55d_faults: list[str] = []
+    tpl_text55 = PP55_TEMPLATE.read_text(encoding="utf-8") if PP55_TEMPLATE.is_file() else ""
+    tpl_heads55 = re.findall(r"(?m)^## .*$", _normative(tpl_text55))
+    if tpl_heads55 != list(PP55D_HEADINGS):
+        pp55d_faults.append(f"template headings {tpl_heads55} != {list(PP55D_HEADINGS)}")
+    _, plan_task55 = pp55_lines.get("qa-plan", ("", ""))
+    _, review_task55 = pp55_lines.get("qa-plan-review", ("", ""))
+    cp55 = list(PP55D_CP.finditer(ref_dec55))
+    if len(cp55) != 1:
+        pp55d_faults.append(f"the sanity template cp into test-plan.md occurs {len(cp55)} times, need 1")
+    else:
+        plan_at = ref_dec55.find("phase:qa-plan\\n")
+        if not 0 <= cp55[0].start() < plan_at:
+            pp55d_faults.append("the template cp does not come before the qa-plan dispatch")
+    pp55d_faults += [f"qa-plan scaffold missing {t!r}" for t in PP55D_PLAN_TOKENS if t not in plan_task55]
+    pp55d_faults += [f"qa-plan-review scaffold missing {t!r}" for t in PP55D_REVIEW_TOKENS if t not in review_task55]
+    check(
+        "PP-55(d)",
+        not pp55d_faults,
+        f"template headings {len(PP55D_HEADINGS)} in order once each; the qa-plan scaffold names the "
+        f"template cp, writes ONLY test-plan.md and forbids env-plan.md, harness files, test code and "
+        f"docs/plans/; the review scaffold forbids asking for waves, tiers and rollups"
+        + ("" if not pp55d_faults else " -- " + "; ".join(pp55d_faults)),
+    )
+
+    # (e) graph, census, tail, gate, cursor
+    pp55e_faults: list[str] = []
+    agent_n55 = len(PP50_DISPATCH.findall(ref_dec55))
+    mem55 = [m.group(1) for m in PP50_MEMORY_LINE.finditer(ref_dec55)]
+    wf_all55 = len(PP50_WF_LINE.findall(ref_dec55))
+    if (agent_n55, len(mem55), wf_all55) != (6, 1, 7):
+        pp55e_faults.append(
+            f"census: {agent_n55} agent dispatch lines, {len(mem55)} memory lines, "
+            f"{wf_all55} wf lines (need 6, 1, 7)"
+        )
+    if set(pp55_lines) != set(PP55_AGENT_PHASES):
+        pp55e_faults.append(
+            f"phase set {sorted(pp55_lines)} != {sorted(PP55_AGENT_PHASES)}"
+        )
+    if set(mem55) != PP50_MEMORY:
+        pp55e_faults.append(f"memory phases {sorted(mem55)} != {sorted(PP50_MEMORY)}")
+    for phase in PP55_AGENT_PHASES:
+        _, task = pp55_lines.get(phase, ("", ""))
+        sentence = PP50_ACTING_SENTENCE if phase in PP55_ACTING else PP50_PLANNING_SENTENCE
+        if task.count("## Grants") != 1:
+            pp55e_faults.append(f"{phase}: ## Grants occurs {task.count('## Grants')} times, need 1")
+        if not task.endswith("Denied reads: {quarantine}" + PP50_BLOCK_HEAD + sentence):
+            pp55e_faults.append(
+                f"{phase}: the task does not end `Denied reads: {{quarantine}}`, the ## Grants block, "
+                f"then its {'acting' if phase in PP55_ACTING else 'planning'} sentence"
+            )
+    edges55 = {
+        m.group(1): [x.strip() for x in m.group(2).split(",")]
+        for m in PP55E_EDGE.finditer(ref_dec55)
+    }
+    if edges55 != PP55E_EDGES:
+        pp55e_faults.append(f"blockedBy edges {edges55} != {PP55E_EDGES}")
+    gate55, gate55_fault = _pp41_window(
+        ref_norm55, PP55E_GATE_START, PP55E_GATE_END, "sanity approval gate paragraph"
+    )
+    if gate55_fault:
+        pp55e_faults.append(gate55_fault[:100])
+    else:
+        pp55e_faults += [f"gate paragraph missing {t!r}" for t in PP55E_GATE_TOKENS if t not in gate55]
+        if "qa_preflight_task_id" in gate55:
+            pp55e_faults.append("the gate paragraph names qa_preflight_task_id (sanity has no preflight)")
+    rev55, rev55_fault = _pp41_window(
+        ref_norm55, PP55E_REVIEW_START, PP55E_GATE_END, "sanity review window"
+    )
+    if rev55_fault:
+        pp55e_faults.append(rev55_fault[:100])
+    else:
+        pp55e_faults += [f"review window missing {t!r}" for t in PP55E_PRUNE_TOKENS if t not in _flat(rev55)]
+    cursors55 = ref_dec55.count(PP55E_CURSOR)
+    if ref_norm55.count(PP55E_CURSOR) != 1 or cursors55 != 1:
+        pp55e_faults.append(
+            f"{PP55E_CURSOR} occurs {ref_norm55.count(PP55E_CURSOR)} times in the normative reference "
+            f"and {cursors55} in all of it, need exactly 1 in each"
+        )
+    else:
+        gate_at = ref_dec55.find("**Test-plan approval gate")
+        cursor_at = ref_dec55.find(PP55E_CURSOR)
+        first_exec = ref_dec55.find("phase:qa-execute\\n")
+        if not 0 <= gate_at < cursor_at < first_exec:
+            pp55e_faults.append(
+                f"the cursor sentence must sit after the gate paragraph and before the qa-execute "
+                f"dispatch (gate@{gate_at}, cursor@{cursor_at}, dispatch@{first_exec})"
+            )
+        para55 = next(
+            (p for p in ref_norm55.split("\n\n") if PP55E_CURSOR in p), ""
+        )
+        pp55e_faults += [
+            f"the cursor sentence is missing {t!r}" for t in PP55E_CURSOR_TOKENS if t not in _flat(para55)
+        ]
+    check(
+        "PP-55(e)",
+        not pp55e_faults,
+        f"sanity reference: {agent_n55} agent dispatch lines + {len(mem55)} memory line, the phase set "
+        f"is exact, each task ends Denied reads / ## Grants once / its class sentence, the blockedBy "
+        f"edges are the creation shape, the gate names qa_execute_task_id and no preflight, the "
+        f"post-prune sentence is present, and {PP55E_CURSOR} occurs once between the gate and the "
+        f"first qa-execute dispatch"
+        + ("" if not pp55e_faults else " -- " + "; ".join(pp55e_faults)),
+    )
+
+    # (f) frontmatter
+    pp55f_faults: list[str] = []
+    fm_m55 = re.match(r"---\n(.*?)\n---\n", agent_raw55, re.S)
+    fm55 = fm_m55.group(1) if fm_m55 else ""
+    if not fm_m55:
+        pp55f_faults.append("the agent has no frontmatter block")
+    else:
+        if re.search(r"(?m)^tools:", fm55):
+            pp55f_faults.append("the agent carries a `tools:` allowlist (it must carry a denylist only)")
+        deny_m = re.findall(r"(?m)^disallowedTools:[ \t]*(.*)$", fm55)
+        if len(deny_m) != 1:
+            pp55f_faults.append(f"disallowedTools: occurs {len(deny_m)} times, need 1")
+        else:
+            denied55 = [d.strip() for d in deny_m[0].split(",") if d.strip()]
+            pp55f_faults += [f"disallowedTools lacks {t}" for t in PP55F_DENY_MUST if t not in denied55]
+            pp55f_faults += [
+                f"disallowedTools names {t}, which the witness needs" for t in PP55F_DENY_NEVER if t in denied55
+            ]
+        skills55 = re.findall(r"(?m)^  - (\S+)$", fm55)
+        if sorted(skills55) != sorted(PP55F_SKILLS):
+            pp55f_faults.append(f"skills: {skills55} != {list(PP55F_SKILLS)}")
+    check(
+        "PP-55(f)",
+        not pp55f_faults,
+        f"{PP55_AGENT.name}: no tools: allowlist, a disallowedTools denylist holding all "
+        f"{len(PP55F_DENY_MUST)} mandatory members and none of the {len(PP55F_DENY_NEVER)} forbidden "
+        f"ones, skills: exactly the {len(PP55F_SKILLS)} preloads"
+        + ("" if not pp55f_faults else " -- " + "; ".join(pp55f_faults)),
+    )
+
+    # (g) dispatcher rows
+    pp55g_faults: list[str] = []
+    skill_dec55 = _decommented(skill_raw55)
+    exec_rows55 = PP55G_EXECUTE_ROW.findall(skill_dec55)
+    reexec_rows55 = PP55G_REEXECUTE_ROW.findall(skill_dec55)
+    if len(exec_rows55) != 1:
+        pp55g_faults.append(f"the qa-execute row occurs {len(exec_rows55)} times, need 1")
+    else:
+        row = exec_rows55[0]
+        pp55g_faults += [
+            f"the qa-execute row lacks {t!r}"
+            for t in ("`cc10x:qa-executor`", "`cc10x:qa-sanity-executor`", "`qa.qa_scope=sanity`")
+            if t not in row
+        ]
+    if len(reexec_rows55) != 1:
+        pp55g_faults.append(f"the re-qa-execute row occurs {len(reexec_rows55)} times, need 1")
+    else:
+        row = reexec_rows55[0]
+        if "`cc10x:qa-executor`" not in row or "qa-sanity-executor" in row:
+            pp55g_faults.append("the re-qa-execute row must dispatch cc10x:qa-executor only")
+        if "refused" not in row or "`sanity`" not in row:
+            pp55g_faults.append("the re-qa-execute row carries no refusal clause for a sanity source")
+    check(
+        "PP-55(g)",
+        not pp55g_faults,
+        "SKILL.md: the qa-execute row names cc10x:qa-executor and cc10x:qa-sanity-executor keyed by "
+        "qa.qa_scope=sanity; the re-qa-execute row stays cc10x:qa-executor and is refused for a sanity source"
+        + ("" if not pp55g_faults else " -- " + "; ".join(pp55g_faults)),
+    )
+
+    # (h) agent law
+    pp55h_faults: list[str] = []
+    agent_body55 = _flat(_normative(re.sub(r"\A---\n.*?\n---\n", "", agent_raw55, count=1, flags=re.S)))
+    for clause in PP55H_CLAUSES:
+        n = agent_body55.count(_flat(clause))
+        if n != 1:
+            pp55h_faults.append(f"agent clause {clause[:60]!r} occurs {n} times, need 1")
+    check(
+        "PP-55(h)",
+        not pp55h_faults,
+        f"{PP55_AGENT.name}: {len(PP55H_CLAUSES)} operative clauses (readiness-first BLOCKED "
+        f"missing-input, ledger before change and read-back, unrestored = FAIL, product/test write = "
+        f"FAIL, out-of-fence not executed, report-only writes, no harness, OUT_OF_RUN_WRITES outranks "
+        f"blocked, abort never PASS, fresh run only after restore) each present exactly once"
+        + ("" if not pp55h_faults else " -- " + "; ".join(pp55h_faults)),
+    )
+
+    # (i) grant-duty reach for the new agent (PP-50(b)/(c) analogue)
+    pp55i_faults: list[str] = []
+    body55 = re.sub(r"\A---\n.*?\n---\n", "", agent_raw55, count=1, flags=re.S)
+    body_norm55 = _normative(body55)
+    sec55, sec55_fault = _pp41_window(body_norm55, PP50C_HEAD, PP50C_END, "sanity agent ## Grants")
+    if sec55_fault:
+        pp55i_faults.append(sec55_fault[:90])
+    elif _flat(sec55) != _flat(PP50C_SECTION):
+        pp55i_faults.append("the ## Grants section is not the pinned PP50C_SECTION paragraph")
+    dec_body55 = _decommented(body55)
+    head55 = PP50C_CONTRACT_HEAD.search(dec_body55)
+    yml55, yml55_fault = _pp41_window(dec_body55, PP50C_YAML_START, PP50C_YAML_END, "sanity agent contract YAML")
+    if yml55_fault or not head55 or dec_body55.find(yml55) < head55.end():
+        pp55i_faults.append("no contract YAML after the Router Contract heading")
+    else:
+        for key, need in (("STATUS", "BLOCKED"), ("NEXT_ACTION", '"gate"'), ("GRANT_NEEDED", "")):
+            hits = re.findall(rf"(?m)^{key}:.*$", yml55)
+            if len(hits) != 1:
+                pp55i_faults.append(f"top-level {key}: occurs {len(hits)} times in the contract YAML, need 1")
+            elif need and not _yaml_enum_offers(hits[0], need):
+                pp55i_faults.append(f"{key}: does not offer {need} as an enum alternative")
+            elif not need and not _yaml_offers_grant(hits[0]):
+                pp55i_faults.append("GRANT_NEEDED: offers no non-empty list of known grants")
+    if "AskUserQuestion" in body_norm55:
+        pp55i_faults.append(
+            f"the agent body names AskUserQuestion {body_norm55.count('AskUserQuestion')} time(s)"
+        )
+    scan55 = body_norm55.replace(sec55, "") if sec55 else body_norm55
+    asks55 = [m.group(0) for m in PP50C_ASK.finditer(scan55)]
+    if asks55:
+        pp55i_faults.append(f"{asks55!r} outside the pinned ## Grants paragraph")
+    for name, sentence in (("acting", PP50_ACTING_SENTENCE), ("planning", PP50_PLANNING_SENTENCE)):
+        if _flat(sentence) in _flat(body_norm55):
+            pp55i_faults.append(f"the agent body restates the {name} dispatch sentence")
+    check(
+        "PP-55(i)",
+        not pp55i_faults,
+        f"{PP55_AGENT.name}: ## Grants equals PP50C_SECTION; the contract YAML offers STATUS BLOCKED, "
+        f'NEXT_ACTION "gate" and a GRANT_NEEDED list of known grants; the body outside the section '
+        f"has no AskUserQuestion and no ask-the-user phrase and restates neither dispatch sentence"
+        + ("" if not pp55i_faults else " -- " + "; ".join(pp55i_faults)),
+    )
+
+    # (j) omission rationale, window-anchored like PP-32
+    pp55j_win, pp55j_fault = _pp41_window(
+        ref_norm55, PP55J_START, PP55J_END, "sanity omission block"
+    )
+    pp55j_faults: list[str] = []
+    if pp55j_fault:
+        pp55j_faults.append(pp55j_fault[:100])
+    else:
+        pp55j_faults += [f"omission window missing {t!r}" for t in PP55J_TOKENS if t not in pp55j_win]
+        if len(pp55j_win.encode("utf-8")) < PP55J_MIN_BYTES:
+            pp55j_faults.append(
+                f"omission window {len(pp55j_win.encode('utf-8'))}B < floor {PP55J_MIN_BYTES}B"
+            )
+    check(
+        "PP-55(j)",
+        not pp55j_faults,
+        f"the sanity omission block ({len(pp55j_win.encode('utf-8'))}B, floor {PP55J_MIN_BYTES}B) "
+        f"carries {len(PP55J_TOKENS)} tokens: each dropped node, the build_scope=trivial comparand "
+        f"and what catches the loss instead"
+        + ("" if not pp55j_faults else " -- " + "; ".join(pp55j_faults)),
+    )
+
+    # (k) the bug-candidate handoff (amendment 4.1) and the router-side carry-over fixes (4.2)
+    pp55k_faults: list[str] = []
+    pp55k_win, pp55k_fault = _pp41_window(ref_norm55, PP55K_START, PP55K_END, "sanity execute window")
+    if pp55k_fault:
+        pp55k_faults.append(pp55k_fault[:100])
+    else:
+        flat = _flat(pp55k_win)
+        pp55k_faults += [f"execute window missing {t[:70]!r}" for t in PP55K_TOKENS if t not in flat]
+        o1, o2 = (flat.find(t) for t in PP55K_ORDER)
+        if not (0 <= o1 < o2):
+            pp55k_faults.append(
+                f"the bug_candidates_recorded write must precede the DEBUG offer ({o1}, {o2})"
+            )
+    if len(re.findall(r"(?m)^BUG_CANDIDATES:", agent_yaml55)) != 1:
+        pp55k_faults.append("the agent contract YAML does not carry BUG_CANDIDATES exactly once")
+    policy55 = _normative(HOOK_POLICY.read_text(encoding="utf-8"))
+    policy_rows55 = re.findall(r"(?m)^\| qa-sanity-executor \| `STATUS=PASS`.*$", policy55)
+    if len(policy_rows55) != 1:
+        pp55k_faults.append(f"the policy contract-override row occurs {len(policy_rows55)} times, need 1")
+    else:
+        if PP55K_POLICY_SENTENCE not in policy_rows55[0] or PP55K_POLICY_STALE in policy_rows55[0]:
+            pp55k_faults.append(
+                f"the policy row must say {PP55K_POLICY_SENTENCE!r} and never {PP55K_POLICY_STALE!r}"
+            )
+        if "`qa.bug_candidates`" not in policy_rows55[0]:
+            pp55k_faults.append("the policy row does not carry the qa.bug_candidates persistence rule")
+    check(
+        "PP-55(k)",
+        not pp55k_faults,
+        f"sanity execute window ({len(pp55k_win.encode('utf-8'))}B): BUG_CANDIDATES land in "
+        f"qa.bug_candidates with a bug_candidates_recorded event before any DEBUG offer; the "
+        f"fingerprint command excludes .cc10x; a forced status only raises severity; a leak offers a "
+        f"same-workflow re-dispatch and a fresh run only after the restore; the unreadable-ledger "
+        f"message says the values are unavailable; the agent contract and the policy row agree"
+        + ("" if not pp55k_faults else " -- " + "; ".join(pp55k_faults)),
     )
 
     print(f"\nproperties checked: {', '.join(checked)}")

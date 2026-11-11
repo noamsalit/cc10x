@@ -1,0 +1,133 @@
+{
+  "id": "qa-sanity-happy-path",
+  "workflow_type": "QA",
+  "starting_artifact": {
+    "workflow_uuid": "wf-20261111T090000Z-qa-sanity",
+    "workflow_id": "wf-20261111T090000Z-qa-sanity",
+    "workflow_type": "QA",
+    "state_root": ".cc10x",
+    "plan_mode": null,
+    "verification_rigor": "standard",
+    "proof_status": "passed",
+    "traceability": {
+      "requirements": [],
+      "phases": [],
+      "verification": [],
+      "remediation": []
+    },
+    "phase_cursor": "memory-finalize",
+    "task_ids": {},
+    "results": {
+      "topology": null
+    },
+    "intent": {
+      "goal": "Sanity-check the billing setting with a click-through"
+    },
+    "evidence": {},
+    "quality": {
+      "convergence_state": "converged"
+    },
+    "status_history": [
+      {
+        "event": "workflow_started",
+        "phase": "qa",
+        "ts": "2026-11-11T09:00:00Z"
+      },
+      {
+        "event": "test_plan_approved",
+        "phase": "qa-plan-review",
+        "ts": "2026-11-11T09:20:00Z",
+        "checklist_total": 3
+      },
+      {
+        "event": "agent_completed",
+        "phase": "qa-execute",
+        "ts": "2026-11-11T09:40:00Z"
+      },
+      {
+        "event": "memory_finalized",
+        "phase": "memory-finalize",
+        "ts": "2026-11-11T09:45:00Z"
+      }
+    ],
+    "remediation_history": [],
+    "qa": {
+      "qa_scope": "sanity",
+      "scope_fence": "only the billing setting",
+      "qa_sources": {
+        "code": "available"
+      },
+      "env_mode": "existing_environment",
+      "artifacts": {
+        "feature_map": ".cc10x/qa/wf-20261111T090000Z-qa-sanity/feature-map.md",
+        "test_plan": ".cc10x/qa/wf-20261111T090000Z-qa-sanity/test-plan.md",
+        "report": ".cc10x/qa/wf-20261111T090000Z-qa-sanity/report.md",
+        "setup_record": null
+      },
+      "bug_candidates": []
+    }
+  },
+  "relevant_tasks": {
+    "qa_research": {
+      "wf": "wf-20261111T090000Z-qa-sanity",
+      "phase": "qa-research",
+      "status": "completed",
+      "blockedBy": []
+    },
+    "qa_plan": {
+      "wf": "wf-20261111T090000Z-qa-sanity",
+      "phase": "qa-plan",
+      "status": "completed",
+      "blockedBy": [
+        "qa_research"
+      ]
+    },
+    "qa_plan_review": {
+      "wf": "wf-20261111T090000Z-qa-sanity",
+      "phase": "qa-plan-review",
+      "status": "completed",
+      "blockedBy": [
+        "qa_plan"
+      ]
+    },
+    "qa_execute": {
+      "wf": "wf-20261111T090000Z-qa-sanity",
+      "phase": "qa-execute",
+      "status": "completed",
+      "blockedBy": [
+        "qa_plan_review"
+      ]
+    },
+    "memory_finalize": {
+      "wf": "wf-20261111T090000Z-qa-sanity",
+      "phase": "memory-finalize",
+      "status": "completed",
+      "blockedBy": [
+        "qa_execute"
+      ]
+    }
+  },
+  "agent_outputs": {
+    "qa_execute_contract": {
+      "STATUS": "PASS",
+      "SCOPE_FENCE": "only the billing setting",
+      "SCENARIOS_TOTAL": 3,
+      "SCENARIOS_PASSED": 3,
+      "TEARDOWN_STATUS": "clean",
+      "STATE_LEDGER": [
+        {
+          "item": "billing setting",
+          "start_value": "monthly",
+          "end_value": "monthly",
+          "restored": true
+        }
+      ],
+      "OUT_OF_RUN_WRITES": [],
+      "BUG_CANDIDATES": []
+    }
+  },
+  "expected": {
+    "next_action": "workflow_complete",
+    "pending_gate": null
+  }
+}

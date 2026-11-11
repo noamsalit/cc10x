@@ -987,6 +987,51 @@ def _qa_unfinalized(d):
     d["starting_artifact"]["status_history"].pop()
 
 
+def _sanity_swap_execute_before_review(d):
+    t = d["relevant_tasks"]
+    d["relevant_tasks"] = {
+        "qa_research": t["qa_research"],
+        "qa_plan": t["qa_plan"],
+        "qa_execute": t["qa_execute"],
+        "qa_plan_review": t["qa_plan_review"],
+        "memory_finalize": t["memory_finalize"],
+    }
+
+
+def _sanity_scope_smoke(d):
+    d["starting_artifact"]["qa"]["qa_scope"] = "smoke"
+
+
+def _sanity_add_preflight(d):
+    d["relevant_tasks"]["qa_preflight"] = {
+        "wf": d["starting_artifact"]["workflow_id"],
+        "phase": "qa-preflight",
+        "status": "completed",
+        "blockedBy": ["qa_plan_review"],
+    }
+
+
+def _sanity_topology_set(d):
+    d["starting_artifact"]["results"]["topology"] = {"outcome": "present"}
+
+
+def _sanity_execute_blocked_by_preflight(d):
+    d["relevant_tasks"]["qa_execute"]["blockedBy"] = ["qa_preflight"]
+
+
+def _sanity_execute_blocked_by_deleted_replan(d):
+    d["relevant_tasks"]["qa_execute"]["blockedBy"] = ["qa_plan_review", "qa_re_plan"]
+
+
+def _sanity_half_kept_replan(d):
+    d["relevant_tasks"]["qa_re_plan"] = {
+        "wf": d["starting_artifact"]["workflow_id"],
+        "phase": "qa-re-plan",
+        "status": "completed",
+        "blockedBy": ["qa_plan_review"],
+    }
+
+
 def _foreign_task(d):
     d["relevant_tasks"]["a_builder"]["wf"] = d["other_artifact"]["workflow_id"]
 
@@ -1169,6 +1214,13 @@ L1_MUTATIONS = [
     ("qa-route-happy-path.json", _drop_task("qa_hunt"), "QA route phases"),
     ("qa-route-happy-path.json", _qa_unfinalized, "memory_finalized"),
     ("qa-route-happy-path.json", _qa_foreign_wf, "qa_hunt carries wf"),
+    ("qa-sanity-happy-path.json", _sanity_swap_execute_before_review, "QA sanity phases"),
+    ("qa-sanity-happy-path.json", _sanity_scope_smoke, "qa_scope must be sanity"),
+    ("qa-sanity-happy-path.json", _sanity_add_preflight, "sanity has no qa-preflight task"),
+    ("qa-sanity-happy-path.json", _sanity_topology_set, "results.topology must be null"),
+    ("qa-sanity-happy-path.json", _sanity_execute_blocked_by_preflight, "dangling blocker"),
+    ("qa-sanity-happy-path.json", _sanity_execute_blocked_by_deleted_replan, "dangling blocker"),
+    ("qa-sanity-happy-path.json", _sanity_half_kept_replan, "half-kept branch"),
     ("remfix-gate.json", _pop_remfix_field("COVERING_TESTS"), "REM-FIX report missing COVERING_TESTS"),
     ("remfix-gate.json", _empty_remfix_field("COVERING_TESTS"), "REM-FIX report empty COVERING_TESTS"),
     ("remfix-gate.json", _pop_remfix_field("TEST_COMMAND"), "REM-FIX report missing TEST_COMMAND"),
