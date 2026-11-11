@@ -1,0 +1,50 @@
+# Sanity Checklist: {feature}
+
+**Workflow:** wf:{workflow_uuid} · **Feature map:** `.cc10x/qa/{workflow_uuid}/feature-map.md`
+**Status:** draft | reviewed@r{n} | approved@r{n}
+**verification_rigor:** standard | critical_path
+**Differences from agreement:** <!-- how this checklist departs from what was requested or confirmed; "none" is a valid answer, absence is not -->
+
+> A sanity checklist is a short list of click-and-check rows run by one agent with the session's own tools against an environment that already exists. It has no harness, no test code and no environment plan. Every row names where its result is observed, and every change a row makes to the environment is put back by the `## Restore` section. A section that does not apply is marked `N/A` with a reason, never deleted: an omitted section reads as one that was considered and came back clean.
+
+---
+
+## Scope fence
+
+<!-- The user's fence, verbatim from `qa.scope_fence` (for example "only the billing setting", "one client", "one environment"). When no fence was stated, write exactly: no fence stated: the feature named in the request. Then name the environment this run uses and what it must not touch. -->
+
+**Fence:** {the fence, verbatim}
+**Environment:** {the existing environment the user named: its address and which account or tenant}
+**Must not touch:** {everything the fence excludes}
+
+## Checks
+
+<!-- One row per check, in execution order. Observation point is UI, DB or log, and a row that changes state says so in the action. The fence tag is `in` for a row inside the fence; a row outside it does not belong here. Every expected result must be able to fail: "page looks right" is not a result, "the saved value reads 25 and the audit log carries one update line" is. -->
+
+| ID | Action | Expected result | Observation point (UI / DB / log) | Fence tag |
+| -- | ------ | --------------- | --------------------------------- | --------- |
+| C1 | {what to click, enter or call} | {a specific, falsifiable result} | {UI \| DB \| log} | in |
+
+## DB and log observation points
+
+<!-- Mandatory. Name every query and every log source the Checks rows rely on, so the executor reads the same places the plan assumed. Database access is read-only. If this run has no database or no logs to observe, say so here with the reason; the section stays. -->
+
+| Point | Where it is read | What to look for | Used by |
+| ----- | ---------------- | ---------------- | ------- |
+| {DB or log} | {table and query, or log source and filter} | {the row, value or line} | {check ids} |
+
+## Restore
+
+<!-- Mandatory. For every piece of state a check changes, name its start value source and how it is put back. The executor records the start values before the first change and reads each one back after the restore. A state that does not read back equal to its start value makes the run a FAIL. -->
+
+| State changed | Start value read from | How it is restored | Read back with |
+| ------------- | --------------------- | ------------------ | -------------- |
+| {setting, record or flag} | {where the start value is read} | {the exact steps} | {the same read} |
+
+## Totals
+
+<!-- Show the arithmetic. The total must equal the sum by observation point counted per row, and the executor's scenario accounting must reconcile with it. A check observed at two points counts once in the total and once per point in the by-point line. -->
+
+**Checks total:** {n}
+**By observation point:** UI {a} · DB {b} · log {c} (a check observed at several points is counted once per point here and once in the total)
+**Arithmetic:** {rows C1..Cn = n; show the sum}

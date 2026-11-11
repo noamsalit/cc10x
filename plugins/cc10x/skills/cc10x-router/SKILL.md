@@ -245,6 +245,7 @@ Router-owned interface fields:
 ### QA preparation
 
 - Before any QA-specific readiness decision or child-task creation, immediately read `references/qa-workflow.md` and apply its `### QA preparation` and `### QA task graph` blocks; that file is QA's governing design (there is no separate design document).
+- When `qa.qa_scope` is `sanity` (QA), also read `references/qa-sanity-workflow.md` and apply its `### Sanity task graph` block; `references/qa-workflow.md` still governs everything that file does not restate.
 - TRIAGE and CODEBASE-HEALTH (advisory-only): before any child-task creation, immediately read `references/triage-workflow.md` or `references/codebase-health-workflow.md` and apply its `### TRIAGE preparation` or `### CODEBASE-HEALTH preparation` block.
 
 ### PLAN preparation
@@ -350,7 +351,8 @@ Only create child tasks after the workflow artifact exists and the read-back pas
 | `qa-build`, `re-qa-build` | `cc10x:qa-harness-builder` (`MODE: harness`) |
 | `qa-review` | `cc10x:code-reviewer` |
 | `qa-hunt` | `cc10x:failure-hunter` |
-| `qa-execute`, `re-qa-execute` | `cc10x:qa-executor` |
+| `qa-execute` | `cc10x:qa-executor`, or `cc10x:qa-sanity-executor` when `qa.qa_scope=sanity` (no harness; the graph is in `references/qa-sanity-workflow.md`) |
+| `re-qa-execute` | `cc10x:qa-executor`; refused when the source workflow's `qa.qa_scope` is `sanity` (no harness exists to re-run; offer a fresh sanity run) |
 | `research-web` | `cc10x:researcher` |
 | `research-github` | `cc10x:researcher` |
 | `triage` | `cc10x:triage-agent` |
@@ -378,6 +380,7 @@ ADVISORY — for humans tuning frontmatter; the router does not act on this tabl
 | `qa-harness-builder` | standard | Real wiring across services and environments; needs coherence. |
 | `qa-harness-builder` (`MODE: preflight`) | standard | Measurement, not design — but it must never round a `BLOCKED` up to a `PASS`, so not `cheap`. **Guidance only:** the agent ships one `model:` for both modes and the router passes no per-dispatch model (see the note below), so no tier is actually applied here. |
 | `qa-executor` (produces the QA verdict) | capable | Last line before "the feature works"; must not round BLOCKED up to PASS. |
+| `qa-sanity-executor` (produces the sanity verdict) | capable | Same duty as `qa-executor` for a lean run: must not round BLOCKED up to PASS. |
 
 cc10x ships `model: haiku` on `doc-syncer` (safely mechanical) and `model: inherit` everywhere else so the user's session model choice is respected. Never claim a tier was applied that frontmatter did not set.
 
@@ -448,7 +451,7 @@ Optional sections:
 - Include `cc10x:research` only when planner or investigator receives `## Research Files`.
 - `cc10x:exploration` is not a SKILL_HINTS entry: no dispatched agent loads it. The router runs it inline (see Inline exploration handoff) only on an explicit de-risk/spike intent ("spike", "try out", "what should this look like", "prototype", "throwaway") or in PLAN — never as the default for a real build. The skill has two modes: design (brainstorm a design) and spike (throwaway prototype). Absorbing a spike's answer is a fresh gated BUILD, not promotion.
 - Include `cc10x:codebase-hygiene` only when (a) the code-reviewer is asked for a reuse/consolidation audit or the request targets semantic duplication, OR (b) the request targets retrofitting/deepening shallow modules in EXISTING code (not greenfield architecture, which stays `cc10x:architecture`). The skill has two modes: duplicate detection and module deepening.
-- Include `cc10x:qa-strategy` only on QA-route dispatches whose agent loads skills (`qa-researcher`, `qa-plan`, `qa-re-plan`, `qa-preflight`, `qa-harness-builder`, `qa-executor`). `qa-plan-review` and `qa-plan-review-2` dispatch `plan-gap-reviewer`, which loads no skills and has no Skill tool — a SKILL_HINTS entry cannot reach it, so there the coverage lens is a scaffold Read of `skills/qa-strategy/SKILL.md`, named in the dispatch itself (§7). It is the test-system design discipline — tier selection, scenario matrices, environment topology, flake sources. Do NOT inject it into BUILD's `component-builder`: BUILD's inner TDD is governed by `cc10x:building`, and mixing the two blurs "write a failing test for the code I am writing" with "design a test system for code that exists."
+- Include `cc10x:qa-strategy` only on QA-route dispatches whose agent loads skills (`qa-researcher`, `qa-plan`, `qa-re-plan`, `qa-preflight`, `qa-harness-builder`, `qa-executor`, `qa-sanity-executor`). `qa-plan-review` and `qa-plan-review-2` dispatch `plan-gap-reviewer`, which loads no skills and has no Skill tool — a SKILL_HINTS entry cannot reach it, so there the coverage lens is a scaffold Read of `skills/qa-strategy/SKILL.md`, named in the dispatch itself (§7). It is the test-system design discipline — tier selection, scenario matrices, environment topology, flake sources. Do NOT inject it into BUILD's `component-builder`: BUILD's inner TDD is governed by `cc10x:building`, and mixing the two blurs "write a failing test for the code I am writing" with "design a test system for code that exists."
 - Include `cc10x:mcp-cli` only when a researcher needs a one-off MCP capability that is not already mounted.
 - Include `cc10x:code-review` only when a human/external reviewer's feedback (pasted PR comments, review notes, "can you change X") must be acted on — it governs verify-before-agreeing in the MAIN session, not the internal reviewer→router→fix loop.
 - Include `cc10x:memory-and-handoff` only when work is being handed to a coworker, a different tool, or a fresh non-cc10x session.

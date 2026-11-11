@@ -100,6 +100,7 @@
   "source_bug_candidate": null,
   "qa": {
     "qa_scope": null,
+    "scope_fence": null,
     "qa_sources": {},
     "qa_env_preflight": {},
     "env_mode": null,

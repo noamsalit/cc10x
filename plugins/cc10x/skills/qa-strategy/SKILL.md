@@ -241,6 +241,18 @@ When you find one, assert the **absence** instead — "no row is written" is a r
 
 The tell is a scenario whose setup has to bypass the system's front door to exist.
 
+## Sanity tier — click-and-check on an environment that already exists
+
+The `sanity` scope is a deliberately lean tier for a user who asked for it by name: no harness, no test code, no environment plan. An agent clicks through a short checklist with the session's own tools (a browser driver, a database client, a log reader) against the environment the user named, and puts back everything it changed.
+
+**When it is the right tier.** The change is small and fenced ("only the billing setting", "one client", "one environment"), the environment already runs, and the question is "does this one thing work end to end, and did it leave the system as it found it". If the answer needs a repeatable suite, several services provisioned from scratch or a regression run later, it is the wrong tier: use `standard` or `probe`.
+
+**What a good checklist row looks like.** One action, one falsifiable expected result, and the place the result is observed: the screen, the database or the log. "Page looks right" is not a result; "the saved value reads 25 and the log carries exactly one update line" is. A row that passes on the screen but whose row or log line never appeared is a FAIL, the same rule the observation-point section above sets for every tier.
+
+**The two mandatory sections that make it trustworthy.** The DB and log observation points name every query and log source the rows rely on, so the run reads the places the plan assumed; database access stays read-only. The restore section names, for every state a row changes, where its start value is read and how it is put back; the executor records the start values before the first change and reads each one back afterwards, and a state that does not read back equal to its start value fails the run.
+
+**What it never replaces.** It does not prove anything about repeatability, load, or states the front door cannot reach, and a green sanity run says so in its coverage gaps. It is not a smaller `standard` run: a request for a "smoke test" is not a request for it, and nothing escalates a run into it or out of it.
+
 ## Anti-patterns
 
 | Anti-pattern | Why it is wrong |
