@@ -23,11 +23,11 @@
 
 | ID | Action | Expected result | Observation point (UI / DB / log) | Fence tag |
 | -- | ------ | --------------- | --------------------------------- | --------- |
-| C1 | {what to click, enter or call} | {a specific, falsifiable result} | {UI \| DB \| log} | in |
+| C1 | {what to click, enter or call} | {a specific, falsifiable result} | {UI \| DB \| log, comma-separated when a row has several} | in |
 
 ## DB and log observation points
 
-<!-- Mandatory. Name every query and every log source the Checks rows rely on, so the executor reads the same places the plan assumed. Database access is read-only. If this run has no database or no logs to observe, say so here with the reason; the section stays. -->
+<!-- Mandatory. Name every query and every log source the Checks rows rely on, so the executor reads the same places the plan assumed. Database access is read-only. If this run has no database or no logs to observe, say so here with the reason; the section stays. Never name a secret-bearing field (a token, credential, cookie or personal-data column) as something to look for or print: name the non-secret field that proves the same fact, or say the point is not observable. -->
 
 | Point | Where it is read | What to look for | Used by |
 | ----- | ---------------- | ---------------- | ------- |
@@ -43,8 +43,8 @@
 
 ## Totals
 
-<!-- Show the arithmetic. The total must equal the sum by observation point counted per row, and the executor's scenario accounting must reconcile with it. A check observed at two points counts once in the total and once per point in the by-point line. -->
+<!-- Show the arithmetic. The checks total is equal to the number of rows in Checks. The by-point line is a per-point tally and may exceed the total, because the Checks column may list several observation points for one row, comma-separated (for example `UI, DB`). The executor's scenario accounting must reconcile with the total. -->
 
 **Checks total:** {n}
-**By observation point:** UI {a} · DB {b} · log {c} (a check observed at several points is counted once per point here and once in the total)
-**Arithmetic:** {rows C1..Cn = n; show the sum}
+**By observation point:** UI {a} · DB {b} · log {c} (a per-point tally: a row observed at several points counts once per point here and once in the total)
+**Arithmetic:** {rows C1..Cn = n; the total is the row count}

@@ -64,7 +64,7 @@ Enumerate every repository the feature's traced path touches — *including* the
      Heuristic signals: one service, no cross-service hop, no UI tier, an existing test command already works.
    - **`standard`** (default; always when the request spans services, includes a UI tier, or requires provisioning) → full task graph.
    - Escalation `probe` → `standard` is mandatory when the harness builder reports non-empty `SCOPE_INCREASES` in **either** mode, or `BLOCKED_ITEMS` with any entry other than a `denied grant: <name>` item in **`MODE: harness`** (mirrors BUILD's trivial→full escalation; a refused grant is not a scope finding). A **preflight** `BLOCKED_ITEMS` does NOT escalate — see the reduced-graph section.
-   - **`sanity`** (explicit selection only; decided before 0a by the paragraph headed *Sanity selection and overrides*) → no harness and no test code; the graph and scaffolds are in `skills/cc10x-router/references/qa-sanity-workflow.md`. It is never chosen by heuristic and is never an escalation target.
+   - **`sanity`** (explicit selection only; decided before 0a by the paragraph headed *Sanity selection and overrides*) → no harness and no test code; the graph and scaffolds are in `skills/cc10x-router/references/qa-sanity-workflow.md`. A `sanity` already recorded by the selection paragraph is kept as is, not re-resolved here. It is never chosen by heuristic and is never an escalation target.
 
 2. **Resolve available input sources** for the research step and record `qa_sources`. For each of the four, mark `available` / `unavailable`:
    - `code` — always available
