@@ -1507,7 +1507,8 @@ def _check_sanity_stray_writes(label: str, artifact: dict[str, Any]) -> None:
     The stored list is append-only. The effective set is the entries merged after the latest
     out_of_run_writes_adjudicated event (all entries when there is none); an adjudication carries
     details.recorded_count, the stored length at that moment, which must equal the total of the
-    latest out_of_run_writes_recorded event before it.
+    latest out_of_run_writes_recorded event before it. Each recorded event's total must equal the
+    previous total plus its details.added, and adjudication cuts never decrease.
     """
     stored = artifact["qa"].get("out_of_run_writes")
     require(isinstance(stored, list), f"{label}: qa.out_of_run_writes must be a list")
@@ -1519,18 +1520,31 @@ def _check_sanity_stray_writes(label: str, artifact: dict[str, Any]) -> None:
     for event in history:
         details = event.get("details") if isinstance(event.get("details"), dict) else {}
         if event.get("event") == "out_of_run_writes_recorded":
-            seen_total = details.get("total")
+            total, added = details.get("total"), details.get("added")
             require(
-                _is_int(seen_total) and _is_int(details.get("added")),
+                _is_int(total) and _is_int(added),
                 f"{label}: out_of_run_writes_recorded must carry integer details.added and details.total",
             )
-        elif event.get("event") == "out_of_run_writes_adjudicated":
             require(
-                details.get("recorded_count") == seen_total and _is_int(details.get("recorded_count")),
-                f"{label}: out_of_run_writes_adjudicated recorded_count must equal the stored list length "
-                f"at that moment ({seen_total!r}), got {details.get('recorded_count')!r}",
+                added >= 0 and total == seen_total + added,
+                f"{label}: out_of_run_writes_recorded total must grow by details.added (previous total "
+                f"{seen_total}, added {added}, total {total}); a shrinking total means the list was replaced",
             )
-            cleared = seen_total
+            seen_total = total
+        elif event.get("event") == "out_of_run_writes_adjudicated":
+            count = details.get("recorded_count")
+            require(
+                _is_int(count) and 0 <= count <= len(stored),
+                f"{label}: out_of_run_writes_adjudicated recorded_count must lie within 0 and "
+                f"len(qa.out_of_run_writes) ({len(stored)}), got {count!r}",
+            )
+            require(count >= cleared, f"{label}: adjudication cuts must not decrease (previous cut {cleared}, got {count})")
+            require(
+                count == seen_total,
+                f"{label}: out_of_run_writes_adjudicated recorded_count must equal the total of the latest "
+                f"out_of_run_writes_recorded event before it ({seen_total}), got {count}",
+            )
+            cleared = count
     require(
         recorded[-1]["details"]["total"] == len(stored),
         f"{label}: the last out_of_run_writes_recorded total must equal len(qa.out_of_run_writes) ({len(stored)})",

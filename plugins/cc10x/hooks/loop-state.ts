@@ -144,7 +144,7 @@ function chainOf(artifact: Artifact, remediation: boolean, warnings: string[]): 
   const sanity = type === 'QA' && !regression && obj(artifact.qa).qa_scope === 'sanity'
   const scope = obj(artifact.qa).qa_scope
   // A misspelt scope ('Sanity') silently shows the harness chain; say so instead.
-  if (type === 'QA' && typeof scope === 'string' && !QA_SCOPES.has(scope)) warnings.push('unknown qa_scope: ' + scope)
+  if (type === 'QA' && scope != null && (typeof scope !== 'string' || !QA_SCOPES.has(scope))) warnings.push('unknown qa_scope: ' + String(scope))
   const key = type === 'BUILD' && trivial ? 'BUILD_TRIVIAL' : sanity ? 'QA_SANITY' : regression ? 'QA_REGRESSION' : type
   // Own keys only: a type naming an Object.prototype key ('constructor') is unknown, never a chain.
   const route = Object.hasOwn(ROUTES, key) ? ROUTES[key] : undefined

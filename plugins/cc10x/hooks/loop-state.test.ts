@@ -699,6 +699,13 @@ test('42. a sanity QA workflow shows the sanity chain: no harness rows, the sani
 })
 
 test('43. probe, standard and unscoped QA artifacts keep the harness chain', () => {
+  // A non-string scope is just as unrecognised, including an array that stringifies to a valid name.
+  for (const [bad, shown] of [[5, '5'], [['sanity'], 'sanity']] as const) {
+    const odd: string[] = []
+    const oddSteps = deriveSteps({ workflow_uuid: 'wf-1', workflow_type: 'QA', qa: { qa_scope: bad } }, [record('workflow_started')], [], odd)
+    expect(oddSteps.map(s => s.agent + '/' + s.phase)).toEqual(ROUTES.QA.map(r => r.agent + '/' + r.phase))
+    expect(odd).toEqual(['unknown qa_scope: ' + shown])
+  }
   for (const qa of [{ qa_scope: 'probe' }, { qa_scope: 'standard' }, { qa_scope: null }, {}, 'sanity']) {
     const artifact: Artifact = { workflow_uuid: 'wf-1', workflow_type: 'QA', qa }
     expect(deriveSteps(artifact, [record('workflow_started')], []).map(s => s.agent + '/' + s.phase)).toEqual(
