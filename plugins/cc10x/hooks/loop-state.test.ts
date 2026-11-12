@@ -728,6 +728,25 @@ test('43c. an unlabellable qa_scope (null-prototype object, cycle, BigInt) warns
   }
 })
 
+test('43d. the unknown qa_scope label has exact fallbacks, a length cap and a visible empty string', () => {
+  const cyclic: Record<string, unknown> = {}
+  cyclic.self = cyclic
+  const labelFor = (scope: unknown): string => {
+    const warnings: string[] = []
+    deriveSteps({ workflow_uuid: 'wf-1', workflow_type: 'QA', qa: { qa_scope: scope } }, [record('workflow_started')], [], warnings)
+    return warnings[0]
+  }
+  expect(labelFor(cyclic)).toBe('unknown qa_scope: object')
+  expect(labelFor(BigInt(1))).toBe('unknown qa_scope: bigint')
+  expect(labelFor(() => 1)).toBe('unknown qa_scope: function')
+  expect(labelFor(Symbol('x'))).toBe('unknown qa_scope: symbol')
+  expect(labelFor('')).toBe('unknown qa_scope: ""')
+  const long = labelFor('x'.repeat(500))
+  expect(long.length).toBeLessThanOrEqual('unknown qa_scope: '.length + 80)
+  expect(long.endsWith('...')).toBe(true)
+  expect(labelFor('x'.repeat(80))).toBe('unknown qa_scope: ' + 'x'.repeat(80))
+})
+
 test('43b. an unrecognised qa_scope warns and still falls back to the harness chain', () => {
   const warnings: string[] = []
   const artifact: Artifact = { workflow_uuid: 'wf-1', workflow_type: 'QA', qa: { qa_scope: 'Sanity' } }

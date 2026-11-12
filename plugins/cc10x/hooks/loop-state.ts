@@ -134,14 +134,21 @@ function boundaryOf(events: LoopEvent[], cursor: string): number {
 
 const QA_SCOPES = new Set(['probe', 'standard', 'sanity'])
 
-// A label for an unrecognised value: never throws (cycles, BigInt, null-prototype objects) and keeps ['sanity'] distinct from 'sanity'.
+const LABEL_MAX = 80
+
+// A label for an unrecognised value: never throws (cycles, BigInt, null-prototype objects), keeps ['sanity'] distinct from 'sanity',
+// shows an empty string as "" and caps the length so a long value cannot flood the warning line.
 function labelOf(value: unknown): string {
-  if (typeof value === 'string') return value
-  try {
-    return JSON.stringify(value) ?? typeof value
-  } catch {
-    return typeof value
+  let label: string
+  if (typeof value === 'string') label = value === '' ? '""' : value
+  else {
+    try {
+      label = JSON.stringify(value) ?? typeof value
+    } catch {
+      label = typeof value
+    }
   }
+  return label.length > LABEL_MAX ? label.slice(0, LABEL_MAX - 3) + '...' : label
 }
 
 function chainOf(artifact: Artifact, remediation: boolean, warnings: string[]): Route[] {
