@@ -1445,6 +1445,88 @@ def check_qa_route_happy_path(fixture: dict[str, Any]) -> None:
     require(qa["qa_scope"] in {"probe", "standard"}, f"{label}: qa_scope must be probe|standard")
 
 
+def _is_int(value: Any) -> bool:
+    return type(value) is int
+
+
+def _check_sanity_contract(label: str, contract: dict[str, Any], qa: dict[str, Any], fence: str) -> None:
+    require(contract["STATUS"] == "PASS", f"{label}: the executor contract must be PASS for a passed run")
+    require(
+        contract["SCOPE_FENCE"] == fence,
+        f"{label}: SCOPE_FENCE must equal qa.scope_fence, got {contract['SCOPE_FENCE']!r}",
+    )
+    require("BUG_CANDIDATES" in contract, f"{label}: the executor contract must carry BUG_CANDIDATES")
+    require(
+        contract["BUG_CANDIDATES"] == qa["bug_candidates"],
+        f"{label}: qa.bug_candidates must equal the executor's BUG_CANDIDATES verbatim",
+    )
+    require(
+        contract["TEARDOWN_STATUS"] == "clean",
+        f"{label}: a PASS needs TEARDOWN_STATUS clean, got {contract['TEARDOWN_STATUS']!r}",
+    )
+    _check_sanity_ledger(label, contract["STATE_LEDGER"])
+    require("LEAKED_RESOURCES" in contract, f"{label}: the executor contract must carry LEAKED_RESOURCES")
+    require(
+        contract["LEAKED_RESOURCES"] == [],
+        f"{label}: a PASS needs LEAKED_RESOURCES to be empty, got {contract['LEAKED_RESOURCES']!r}",
+    )
+    require("OUT_OF_RUN_WRITES" in contract, f"{label}: the executor contract must carry OUT_OF_RUN_WRITES")
+    require(
+        contract["OUT_OF_RUN_WRITES"] == [],
+        f"{label}: a PASS needs OUT_OF_RUN_WRITES to be empty, got {contract['OUT_OF_RUN_WRITES']!r}",
+    )
+
+
+def _check_sanity_ledger(label: str, ledger: Any) -> None:
+    require(
+        isinstance(ledger, list) and bool(ledger),
+        f"{label}: STATE_LEDGER must be a non-empty list for a PASS (an empty ledger proves no restore)",
+    )
+    for entry in ledger:
+        require(entry["restored"] is True, f"{label}: a PASS needs restored to be true for every STATE_LEDGER entry")
+        require(
+            entry["start_value"] is not None,
+            f"{label}: a PASS needs start_value to be non-null for every STATE_LEDGER entry",
+        )
+        require(
+            entry["end_value"] == entry["start_value"],
+            f"{label}: a PASS needs end_value == start_value for every STATE_LEDGER entry",
+        )
+
+
+def _sanity_checklist_total(label: str, artifact: dict[str, Any]) -> int:
+    gate_events = ("test_plan_approved", "test_plan_approval_skipped")
+    events = [e for e in artifact["status_history"] if e.get("event") in gate_events]
+    require(
+        len(events) == 1,
+        f"{label}: a sanity PASS needs exactly one of test_plan_approved or test_plan_approval_skipped, "
+        f"found {[e['event'] for e in events]}",
+    )
+    checklist_total = events[0].get("checklist_total")
+    require(
+        _is_int(checklist_total) and checklist_total > 0,
+        f"{label}: the {events[0]['event']} event must carry a positive integer checklist_total",
+    )
+    return checklist_total
+
+
+def _check_sanity_counters(label: str, contract: dict[str, Any], checklist_total: int) -> None:
+    keys = ("SCENARIOS_TOTAL", "SCENARIOS_PASSED", "SCENARIOS_FAILED", "SCENARIOS_BLOCKED")
+    require(
+        all(_is_int(contract[k]) for k in keys),
+        f"{label}: scenario counters must be integers, got {[contract[k] for k in keys]!r}",
+    )
+    require(
+        contract["SCENARIOS_TOTAL"] == contract["SCENARIOS_PASSED"] == checklist_total,
+        f"{label}: a PASS needs SCENARIOS_TOTAL == SCENARIOS_PASSED == checklist_total "
+        f"({contract['SCENARIOS_TOTAL']!r}, {contract['SCENARIOS_PASSED']!r}, {checklist_total!r})",
+    )
+    require(
+        contract["SCENARIOS_BLOCKED"] == 0 and contract["SCENARIOS_FAILED"] == 0,
+        f"{label}: a PASS needs SCENARIOS_BLOCKED and SCENARIOS_FAILED to be 0",
+    )
+
+
 def check_qa_sanity_happy_path(fixture: dict[str, Any]) -> None:
     label = "qa-sanity-happy-path"
     artifact = fixture["starting_artifact"]
@@ -1490,52 +1572,8 @@ def check_qa_sanity_happy_path(fixture: dict[str, Any]) -> None:
             f"{label}: {key} blockedBy {task['blockedBy']} != {QA_SANITY_BLOCKERS[key]}",
         )
     contract = fixture["agent_outputs"]["qa_execute_contract"]
-    require(contract["STATUS"] == "PASS", f"{label}: the executor contract must be PASS for a passed run")
-    require(
-        contract["SCOPE_FENCE"] == fence,
-        f"{label}: SCOPE_FENCE must equal qa.scope_fence, got {contract['SCOPE_FENCE']!r}",
-    )
-    require("BUG_CANDIDATES" in contract, f"{label}: the executor contract must carry BUG_CANDIDATES")
-    require(
-        contract["BUG_CANDIDATES"] == qa["bug_candidates"],
-        f"{label}: qa.bug_candidates must equal the executor's BUG_CANDIDATES verbatim",
-    )
-    require(
-        contract["TEARDOWN_STATUS"] == "clean" and all(e["restored"] for e in contract["STATE_LEDGER"]),
-        f"{label}: a PASS needs a clean restore with every STATE_LEDGER entry restored",
-    )
-    ledger = contract["STATE_LEDGER"]
-    require(
-        isinstance(ledger, list) and bool(ledger),
-        f"{label}: STATE_LEDGER must be a non-empty list for a PASS (an empty ledger proves no restore)",
-    )
-    require(
-        all(e["end_value"] == e["start_value"] for e in ledger),
-        f"{label}: a PASS needs end_value == start_value for every STATE_LEDGER entry",
-    )
-    require(
-        contract["OUT_OF_RUN_WRITES"] == [],
-        f"{label}: a PASS needs OUT_OF_RUN_WRITES must be empty, got {contract['OUT_OF_RUN_WRITES']!r}",
-    )
-    approvals = [e for e in artifact["status_history"] if e.get("event") == "test_plan_approved"]
-    require(
-        len(approvals) == 1,
-        f"{label}: a sanity PASS needs one test_plan_approved event, found {len(approvals)}",
-    )
-    checklist_total = approvals[0].get("checklist_total")
-    require(
-        isinstance(checklist_total, int) and not isinstance(checklist_total, bool) and checklist_total > 0,
-        f"{label}: the test_plan_approved event must carry a positive integer checklist_total",
-    )
-    require(
-        contract["SCENARIOS_TOTAL"] == contract["SCENARIOS_PASSED"] == checklist_total,
-        f"{label}: a PASS needs SCENARIOS_TOTAL == SCENARIOS_PASSED == checklist_total "
-        f"({contract['SCENARIOS_TOTAL']!r}, {contract['SCENARIOS_PASSED']!r}, {checklist_total!r})",
-    )
-    require(
-        contract["SCENARIOS_BLOCKED"] == 0 and contract["SCENARIOS_FAILED"] == 0,
-        f"{label}: a PASS needs SCENARIOS_BLOCKED and SCENARIOS_FAILED must be 0",
-    )
+    _check_sanity_contract(label, contract, qa, fence)
+    _check_sanity_counters(label, contract, _sanity_checklist_total(label, artifact))
 
 
 REMFIX_EXECUTOR_STATUS = {"component-builder": "PASS", "bug-investigator": "FIXED"}

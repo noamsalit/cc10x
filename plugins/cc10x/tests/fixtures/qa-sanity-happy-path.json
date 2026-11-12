@@ -124,6 +124,7 @@
           "restored": true
         }
       ],
+      "LEAKED_RESOURCES": [],
       "OUT_OF_RUN_WRITES": [],
       "BUG_CANDIDATES": []
     }

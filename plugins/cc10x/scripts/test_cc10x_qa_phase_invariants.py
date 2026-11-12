@@ -4021,8 +4021,15 @@ PP55K_TOKENS = (
     # M2: the compare law
     "**Never overwrite an existing baseline for this workflow:**",
     "Any difference outside `.cc10x/` is a write the executor never declared: add it to `OUT_OF_RUN_WRITES`, force `STATUS: FAIL`",
-    "The executor's own `OUT_OF_RUN_WRITES`",
+    "The executor's own `OUT_OF_RUN_WRITES` (an MCP write tool call outside a checklist step",
     "is merged into the same list; non-empty forces FAIL",
+    # 4.3 N1: the merged stray-write list is durable and merged on every return
+    "**The stray-write list is durable.** On every `qa-sanity-executor` return",
+    "merge the executor's own `OUT_OF_RUN_WRITES` and the compare's differences into the list already stored at `qa.out_of_run_writes`",
+    "append an `out_of_run_writes_recorded` event",
+    "A re-dispatch's return merges into the stored list and never replaces it",
+    # 4.3 N3: adjudicate, re-record the baseline, then a fresh run
+    "After the user adjudicates the stray writes the router appends an `out_of_run_writes_adjudicated` event, re-records the baseline, and only then offers a fresh sanity run",
     "forbids PASS and forces `STATUS: BLOCKED` (`missing-input`): an unchecked compare is not a clean one",
     "When `LEAKED_RESOURCES` is non-empty, or `TEARDOWN_STATUS` is `leaked` or `not_run`",
     "whether or not any bug candidate exists, before any DEBUG offer",
@@ -4043,6 +4050,7 @@ PP55K_RESUME_TOKENS = (
 )
 PP55K_POLICY_TOKENS = (
     "a non-empty `OUT_OF_RUN_WRITES` is `FAIL`, a leak re-dispatch keeps the baseline and the first run's `OUT_OF_RUN_WRITES`",
+    "durable at `qa.out_of_run_writes`",
     "A gate carrying `OUT_OF_RUN_WRITES` but no leak is `FAIL` with `NEXT_ACTION: complete`",
 )
 PP55K_ORDER = (
@@ -8607,6 +8615,9 @@ def main() -> int:
         ]
     if len(re.findall(r"(?m)^BUG_CANDIDATES:", agent_yaml55)) != 1:
         pp55k_faults.append("the agent contract YAML does not carry BUG_CANDIDATES exactly once")
+    skeleton_qa55 = load_skeleton()[0].get("qa", {})
+    if skeleton_qa55.get("out_of_run_writes") != []:
+        pp55k_faults.append("the skeleton's qa block must ship out_of_run_writes as an empty list")
     policy55 = _normative(HOOK_POLICY.read_text(encoding="utf-8"))
     policy_rows55 = re.findall(r"(?m)^\| qa-sanity-executor \| `STATUS=PASS`.*$", policy55)
     if len(policy_rows55) != 1:

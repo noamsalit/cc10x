@@ -1040,6 +1040,51 @@ def _sanity_stray_write(d):
     _sanity_contract(d)["OUT_OF_RUN_WRITES"] = ["tracker comment created outside the checklist"]
 
 
+def _sanity_restored_truthy_string(d):
+    _sanity_contract(d)["STATE_LEDGER"][0]["restored"] = "no"
+
+
+def _sanity_null_start_and_end(d):
+    entry = _sanity_contract(d)["STATE_LEDGER"][0]
+    entry["start_value"] = None
+    entry["end_value"] = None
+
+
+def _sanity_teardown_leaked(d):
+    _sanity_contract(d)["TEARDOWN_STATUS"] = "leaked"
+
+
+def _sanity_leaked_resources(d):
+    _sanity_contract(d)["LEAKED_RESOURCES"] = ["billing setting still reads annual, started as monthly"]
+
+
+def _sanity_drop_leaked_resources(d):
+    del _sanity_contract(d)["LEAKED_RESOURCES"]
+
+
+def _sanity_drop_out_of_run_writes(d):
+    del _sanity_contract(d)["OUT_OF_RUN_WRITES"]
+
+
+def _sanity_float_counter(d):
+    _sanity_contract(d)["SCENARIOS_PASSED"] = 3.0
+
+
+def _sanity_bool_counter(d):
+    _sanity_contract(d)["SCENARIOS_FAILED"] = False
+
+
+def _sanity_skip_instead_of_approval(d):
+    for event in d["starting_artifact"]["status_history"]:
+        if event["event"] == "test_plan_approved":
+            event["event"] = "test_plan_approval_skipped"
+
+
+def _sanity_both_approval_events(d):
+    history = d["starting_artifact"]["status_history"]
+    history.insert(2, {"event": "test_plan_approval_skipped", "phase": "qa-plan-review", "ts": "2026-11-11T09:21:00Z", "checklist_total": 3})
+
+
 def _sanity_one_blocked(d):
     _sanity_contract(d)["SCENARIOS_BLOCKED"] = 1
 
@@ -1264,12 +1309,21 @@ L1_MUTATIONS = [
     ("qa-sanity-happy-path.json", _sanity_execute_blocked_by_preflight, "dangling blocker"),
     ("qa-sanity-happy-path.json", _sanity_execute_blocked_by_deleted_replan, "dangling blocker"),
     ("qa-sanity-happy-path.json", _sanity_half_kept_replan, "half-kept branch"),
-    ("qa-sanity-happy-path.json", _sanity_stray_write, "OUT_OF_RUN_WRITES must be empty"),
-    ("qa-sanity-happy-path.json", _sanity_one_blocked, "SCENARIOS_BLOCKED and SCENARIOS_FAILED must be 0"),
-    ("qa-sanity-happy-path.json", _sanity_one_failed, "SCENARIOS_BLOCKED and SCENARIOS_FAILED must be 0"),
+    ("qa-sanity-happy-path.json", _sanity_stray_write, "OUT_OF_RUN_WRITES to be empty"),
+    ("qa-sanity-happy-path.json", _sanity_one_blocked, "SCENARIOS_BLOCKED and SCENARIOS_FAILED to be 0"),
+    ("qa-sanity-happy-path.json", _sanity_one_failed, "SCENARIOS_BLOCKED and SCENARIOS_FAILED to be 0"),
     ("qa-sanity-happy-path.json", _sanity_total_not_passed, "SCENARIOS_TOTAL == SCENARIOS_PASSED"),
     ("qa-sanity-happy-path.json", _sanity_checklist_total_mismatch, "SCENARIOS_TOTAL == SCENARIOS_PASSED"),
-    ("qa-sanity-happy-path.json", _sanity_no_approval_event, "needs one test_plan_approved event"),
+    ("qa-sanity-happy-path.json", _sanity_no_approval_event, "needs exactly one of test_plan_approved or test_plan_approval_skipped"),
+    ("qa-sanity-happy-path.json", _sanity_both_approval_events, "needs exactly one of test_plan_approved or test_plan_approval_skipped"),
+    ("qa-sanity-happy-path.json", _sanity_restored_truthy_string, "restored to be true"),
+    ("qa-sanity-happy-path.json", _sanity_null_start_and_end, "start_value to be non-null"),
+    ("qa-sanity-happy-path.json", _sanity_teardown_leaked, "a PASS needs TEARDOWN_STATUS clean"),
+    ("qa-sanity-happy-path.json", _sanity_leaked_resources, "LEAKED_RESOURCES to be empty"),
+    ("qa-sanity-happy-path.json", _sanity_drop_leaked_resources, "contract must carry LEAKED_RESOURCES"),
+    ("qa-sanity-happy-path.json", _sanity_drop_out_of_run_writes, "contract must carry OUT_OF_RUN_WRITES"),
+    ("qa-sanity-happy-path.json", _sanity_float_counter, "scenario counters must be integers"),
+    ("qa-sanity-happy-path.json", _sanity_bool_counter, "scenario counters must be integers"),
     ("qa-sanity-happy-path.json", _sanity_end_differs_but_restored, "end_value == start_value"),
     ("qa-sanity-happy-path.json", _sanity_empty_ledger, "STATE_LEDGER must be a non-empty list"),
     ("qa-sanity-happy-path.json", _sanity_fence_mismatch, "SCOPE_FENCE must equal qa.scope_fence"),
@@ -1424,6 +1478,13 @@ def test_a_mutated_p3_fixture_fails_with_a_specific_message(name, mutate, messag
     result = run_tool("workflow_replay_check.py", root)
     assert result.returncode == 1, result.stdout + result.stderr
     assert name in result.stderr and message in result.stderr, result.stderr
+
+
+def test_sanity_replay_accepts_the_skipped_approval_path(tmp_path):
+    root = make_tree(tmp_path)
+    edit_json(root / FIXTURES_REL / "qa-sanity-happy-path.json", _sanity_skip_instead_of_approval)
+    result = run_tool("workflow_replay_check.py", root)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(

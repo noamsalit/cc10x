@@ -101,6 +101,7 @@
   "qa": {
     "qa_scope": null,
     "scope_fence": null,
+    "out_of_run_writes": [],
     "qa_sources": {},
     "qa_env_preflight": {},
     "env_mode": null,
