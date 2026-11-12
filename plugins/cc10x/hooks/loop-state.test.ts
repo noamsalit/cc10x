@@ -700,7 +700,7 @@ test('42. a sanity QA workflow shows the sanity chain: no harness rows, the sani
 
 test('43. probe, standard and unscoped QA artifacts keep the harness chain', () => {
   // A non-string scope is just as unrecognised, including an array that stringifies to a valid name.
-  for (const [bad, shown] of [[5, '5'], [['sanity'], 'sanity']] as const) {
+  for (const [bad, shown] of [[5, '5'], [['sanity'], '["sanity"]']] as const) {
     const odd: string[] = []
     const oddSteps = deriveSteps({ workflow_uuid: 'wf-1', workflow_type: 'QA', qa: { qa_scope: bad } }, [record('workflow_started')], [], odd)
     expect(oddSteps.map(s => s.agent + '/' + s.phase)).toEqual(ROUTES.QA.map(r => r.agent + '/' + r.phase))
@@ -715,6 +715,17 @@ test('43. probe, standard and unscoped QA artifacts keep the harness chain', () 
   expect(deriveSteps({ workflow_uuid: 'wf-1', workflow_type: 'QA' }, [record('workflow_started')], []).map(s => s.phase)).toEqual(
     ROUTES.QA.map(r => r.phase),
   )
+})
+
+test('43c. an unlabellable qa_scope (null-prototype object, cycle, BigInt) warns instead of throwing', () => {
+  const cyclic: Record<string, unknown> = {}
+  cyclic.self = cyclic
+  for (const bad of [Object.create(null), cyclic, BigInt(1)]) {
+    const warnings: string[] = []
+    expect(() => deriveSteps({ workflow_uuid: 'wf-1', workflow_type: 'QA', qa: { qa_scope: bad } }, [record('workflow_started')], [], warnings)).not.toThrow()
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatch(/^unknown qa_scope: /)
+  }
 })
 
 test('43b. an unrecognised qa_scope warns and still falls back to the harness chain', () => {

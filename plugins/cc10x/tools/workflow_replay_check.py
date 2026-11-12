@@ -1508,7 +1508,8 @@ def _check_sanity_stray_writes(label: str, artifact: dict[str, Any]) -> None:
     out_of_run_writes_adjudicated event (all entries when there is none); an adjudication carries
     details.recorded_count, the stored length at that moment, which must equal the total of the
     latest out_of_run_writes_recorded event before it. Each recorded event's total must equal the
-    previous total plus its details.added, and adjudication cuts never decrease.
+    previous total plus its details.added, and adjudication cuts never decrease. The replay sees counts
+    only: a same-length replacement of the list is undetectable here, the append-only rule is the router's.
     """
     stored = artifact["qa"].get("out_of_run_writes")
     require(isinstance(stored, list), f"{label}: qa.out_of_run_writes must be a list")

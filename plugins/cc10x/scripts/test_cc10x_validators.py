@@ -1196,6 +1196,13 @@ def _sanity_recorded_total_shrinks(d):
     _sanity_history(d).insert(-2, _sanity_recorded(total=1, added=1, ts="2026-11-11T09:40:30Z"))
 
 
+def _sanity_recorded_negative_added_balances_the_total(d):
+    # 1 + (-1) == 0 satisfies the arithmetic, so only the added >= 0 guard rejects this shrinking pair
+    history = _sanity_history(d)
+    history.insert(-2, _sanity_recorded(total=1, added=1, ts="2026-11-11T09:40:30Z"))
+    history[-2]["details"] = {"added": -1, "total": 0}
+
+
 def _sanity_recorded_added_disagrees_with_growth(d):
     _sanity_qa(d)["out_of_run_writes"] = ["first stray write"]
     _sanity_history(d)[-2]["details"] = {"added": 7, "total": 1}
@@ -1457,6 +1464,7 @@ L1_MUTATIONS = [
     ("qa-sanity-happy-path.json", _sanity_adjudicated_count_beyond_the_list, "recorded_count must lie within 0 and len(qa.out_of_run_writes)"),
     ("qa-sanity-happy-path.json", _sanity_second_adjudication_cuts_lower, "adjudication cuts must not decrease"),
     ("qa-sanity-happy-path.json", _sanity_recorded_total_shrinks, "recorded total must grow by details.added"),
+    ("qa-sanity-happy-path.json", _sanity_recorded_negative_added_balances_the_total, "recorded total must grow by details.added"),
     ("qa-sanity-happy-path.json", _sanity_recorded_added_disagrees_with_growth, "recorded total must grow by details.added"),
     ("qa-sanity-happy-path.json", _sanity_stray_merged_after_adjudication, "a PASS needs the effective qa.out_of_run_writes to be empty"),
     ("qa-sanity-happy-path.json", _sanity_adjudicated_before_the_stray_is_recorded, "a PASS needs the effective qa.out_of_run_writes to be empty"),
