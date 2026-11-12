@@ -1464,6 +1464,7 @@ def _check_sanity_contract(label: str, contract: dict[str, Any], qa: dict[str, A
         contract["TEARDOWN_STATUS"] == "clean",
         f"{label}: a PASS needs TEARDOWN_STATUS clean, got {contract['TEARDOWN_STATUS']!r}",
     )
+    require("STATE_LEDGER" in contract, f"{label}: the executor contract must carry STATE_LEDGER")
     _check_sanity_ledger(label, contract["STATE_LEDGER"])
     require("LEAKED_RESOURCES" in contract, f"{label}: the executor contract must carry LEAKED_RESOURCES")
     require(
@@ -1483,15 +1484,63 @@ def _check_sanity_ledger(label: str, ledger: Any) -> None:
         f"{label}: STATE_LEDGER must be a non-empty list for a PASS (an empty ledger proves no restore)",
     )
     for entry in ledger:
+        for key in ("restored", "start_value", "end_value"):
+            require(
+                isinstance(entry, dict) and key in entry,
+                f"{label}: every STATE_LEDGER entry must carry {key}",
+            )
         require(entry["restored"] is True, f"{label}: a PASS needs restored to be true for every STATE_LEDGER entry")
         require(
             entry["start_value"] is not None,
             f"{label}: a PASS needs start_value to be non-null for every STATE_LEDGER entry",
         )
+        # type-strict: 0 == False and 1 == True in Python, but a restored setting must read back as the same value
         require(
-            entry["end_value"] == entry["start_value"],
+            type(entry["end_value"]) is type(entry["start_value"]) and entry["end_value"] == entry["start_value"],
             f"{label}: a PASS needs end_value == start_value for every STATE_LEDGER entry",
         )
+
+
+def _check_sanity_stray_writes(label: str, artifact: dict[str, Any]) -> None:
+    """qa.out_of_run_writes is the durable record; a PASS needs its effective set empty.
+
+    The stored list is append-only. The effective set is the entries merged after the latest
+    out_of_run_writes_adjudicated event (all entries when there is none); an adjudication carries
+    details.recorded_count, the stored length at that moment, which must equal the total of the
+    latest out_of_run_writes_recorded event before it.
+    """
+    stored = artifact["qa"].get("out_of_run_writes")
+    require(isinstance(stored, list), f"{label}: qa.out_of_run_writes must be a list")
+    history = artifact["status_history"]
+    recorded = [e for e in history if e.get("event") == "out_of_run_writes_recorded"]
+    require(bool(recorded), f"{label}: a sanity PASS needs an out_of_run_writes_recorded event in the history")
+    seen_total = 0
+    cleared = 0
+    for event in history:
+        details = event.get("details") if isinstance(event.get("details"), dict) else {}
+        if event.get("event") == "out_of_run_writes_recorded":
+            seen_total = details.get("total")
+            require(
+                _is_int(seen_total) and _is_int(details.get("added")),
+                f"{label}: out_of_run_writes_recorded must carry integer details.added and details.total",
+            )
+        elif event.get("event") == "out_of_run_writes_adjudicated":
+            require(
+                details.get("recorded_count") == seen_total and _is_int(details.get("recorded_count")),
+                f"{label}: out_of_run_writes_adjudicated recorded_count must equal the stored list length "
+                f"at that moment ({seen_total!r}), got {details.get('recorded_count')!r}",
+            )
+            cleared = seen_total
+    require(
+        recorded[-1]["details"]["total"] == len(stored),
+        f"{label}: the last out_of_run_writes_recorded total must equal len(qa.out_of_run_writes) ({len(stored)})",
+    )
+    effective = stored[cleared:]
+    require(
+        effective == [],
+        f"{label}: a PASS needs the effective qa.out_of_run_writes to be empty (entries merged after the latest "
+        f"out_of_run_writes_adjudicated event), got {effective!r}",
+    )
 
 
 def _sanity_checklist_total(label: str, artifact: dict[str, Any]) -> int:
@@ -1573,6 +1622,7 @@ def check_qa_sanity_happy_path(fixture: dict[str, Any]) -> None:
         )
     contract = fixture["agent_outputs"]["qa_execute_contract"]
     _check_sanity_contract(label, contract, qa, fence)
+    _check_sanity_stray_writes(label, artifact)
     _check_sanity_counters(label, contract, _sanity_checklist_total(label, artifact))
 
 

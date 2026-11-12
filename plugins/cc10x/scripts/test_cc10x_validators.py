@@ -1120,6 +1120,96 @@ def _sanity_fence_mismatch(d):
     _sanity_contract(d)["SCOPE_FENCE"] = "the whole billing area"
 
 
+def _sanity_qa(d):
+    return d["starting_artifact"]["qa"]
+
+
+def _sanity_history(d):
+    return d["starting_artifact"]["status_history"]
+
+
+def _sanity_recorded(total, added, ts="2026-11-11T09:42:00Z"):
+    return {"event": "out_of_run_writes_recorded", "phase": "qa-execute", "ts": ts, "details": {"added": added, "total": total}}
+
+
+def _sanity_stored_strays_and_pass(d):
+    _sanity_qa(d)["out_of_run_writes"] = ["tracker comment created outside the checklist"]
+    _sanity_history(d)[-2]["details"] = {"added": 1, "total": 1}
+
+
+def _sanity_out_of_run_writes_not_a_list(d):
+    _sanity_qa(d)["out_of_run_writes"] = "none"
+
+
+def _sanity_drop_out_of_run_writes_field(d):
+    del _sanity_qa(d)["out_of_run_writes"]
+
+
+def _sanity_no_recorded_event(d):
+    history = _sanity_history(d)
+    history[:] = [e for e in history if e["event"] != "out_of_run_writes_recorded"]
+
+
+def _sanity_redispatch_drops_first_run_strays(d):
+    # first run stored a stray write; the restore-only second run returned an empty list and the
+    # executor contract is clean, but nothing adjudicated the stored write
+    _sanity_qa(d)["out_of_run_writes"] = ["config file edited outside the fence"]
+    history = _sanity_history(d)
+    history[-2]["details"] = {"added": 1, "total": 1}
+    history.insert(-1, _sanity_recorded(total=1, added=0))
+
+
+def _sanity_recorded_total_disagrees(d):
+    _sanity_history(d)[-2]["details"]["total"] = 2
+
+
+def _sanity_adjudicated(count):
+    return {"event": "out_of_run_writes_adjudicated", "phase": "qa-execute", "ts": "2026-11-11T09:43:00Z", "details": {"recorded_count": count}}
+
+
+def _sanity_adjudicated_count_out_of_range(d):
+    _sanity_history(d).insert(-1, _sanity_adjudicated(3))
+
+
+def _sanity_stray_merged_after_adjudication(d):
+    _sanity_qa(d)["out_of_run_writes"] = ["first stray write", "second stray write"]
+    history = _sanity_history(d)
+    history[-2]["details"] = {"added": 1, "total": 1}
+    history.insert(-1, _sanity_adjudicated(1))
+    history.insert(-1, _sanity_recorded(total=2, added=1, ts="2026-11-11T09:44:00Z"))
+
+
+def _sanity_adjudicated_before_the_stray_is_recorded(d):
+    # an adjudication that predates the merge it would excuse cannot clear that entry
+    _sanity_qa(d)["out_of_run_writes"] = ["first stray write"]
+    history = _sanity_history(d)
+    history[-2]["details"] = {"added": 1, "total": 1}
+    history.insert(-2, _sanity_adjudicated(0))
+
+
+def _sanity_adjudicated_stray_cleared(d):
+    _sanity_qa(d)["out_of_run_writes"] = ["first stray write"]
+    history = _sanity_history(d)
+    history[-2]["details"] = {"added": 1, "total": 1}
+    history.insert(-1, _sanity_adjudicated(1))
+
+
+def _sanity_ledger_zero_is_not_false(d):
+    entry = _sanity_contract(d)["STATE_LEDGER"][0]
+    entry["start_value"] = 0
+    entry["end_value"] = False
+
+
+def _sanity_ledger_drop_key(key):
+    def mutate(d):
+        del _sanity_contract(d)["STATE_LEDGER"][0][key]
+    return mutate
+
+
+def _sanity_drop_state_ledger(d):
+    del _sanity_contract(d)["STATE_LEDGER"]
+
+
 def _foreign_task(d):
     d["relevant_tasks"]["a_builder"]["wf"] = d["other_artifact"]["workflow_id"]
 
@@ -1327,6 +1417,20 @@ L1_MUTATIONS = [
     ("qa-sanity-happy-path.json", _sanity_end_differs_but_restored, "end_value == start_value"),
     ("qa-sanity-happy-path.json", _sanity_empty_ledger, "STATE_LEDGER must be a non-empty list"),
     ("qa-sanity-happy-path.json", _sanity_fence_mismatch, "SCOPE_FENCE must equal qa.scope_fence"),
+    ("qa-sanity-happy-path.json", _sanity_stored_strays_and_pass, "a PASS needs the effective qa.out_of_run_writes to be empty"),
+    ("qa-sanity-happy-path.json", _sanity_out_of_run_writes_not_a_list, "qa.out_of_run_writes must be a list"),
+    ("qa-sanity-happy-path.json", _sanity_drop_out_of_run_writes_field, "qa.out_of_run_writes must be a list"),
+    ("qa-sanity-happy-path.json", _sanity_no_recorded_event, "needs an out_of_run_writes_recorded event"),
+    ("qa-sanity-happy-path.json", _sanity_redispatch_drops_first_run_strays, "a PASS needs the effective qa.out_of_run_writes to be empty"),
+    ("qa-sanity-happy-path.json", _sanity_recorded_total_disagrees, "out_of_run_writes_recorded total must equal"),
+    ("qa-sanity-happy-path.json", _sanity_adjudicated_count_out_of_range, "out_of_run_writes_adjudicated recorded_count must equal"),
+    ("qa-sanity-happy-path.json", _sanity_stray_merged_after_adjudication, "a PASS needs the effective qa.out_of_run_writes to be empty"),
+    ("qa-sanity-happy-path.json", _sanity_adjudicated_before_the_stray_is_recorded, "a PASS needs the effective qa.out_of_run_writes to be empty"),
+    ("qa-sanity-happy-path.json", _sanity_ledger_zero_is_not_false, "end_value == start_value"),
+    ("qa-sanity-happy-path.json", _sanity_drop_state_ledger, "the executor contract must carry STATE_LEDGER"),
+    ("qa-sanity-happy-path.json", _sanity_ledger_drop_key("restored"), "every STATE_LEDGER entry must carry restored"),
+    ("qa-sanity-happy-path.json", _sanity_ledger_drop_key("start_value"), "every STATE_LEDGER entry must carry start_value"),
+    ("qa-sanity-happy-path.json", _sanity_ledger_drop_key("end_value"), "every STATE_LEDGER entry must carry end_value"),
     ("remfix-gate.json", _pop_remfix_field("COVERING_TESTS"), "REM-FIX report missing COVERING_TESTS"),
     ("remfix-gate.json", _empty_remfix_field("COVERING_TESTS"), "REM-FIX report empty COVERING_TESTS"),
     ("remfix-gate.json", _pop_remfix_field("TEST_COMMAND"), "REM-FIX report missing TEST_COMMAND"),
@@ -1453,6 +1557,13 @@ L1_MUTATIONS = [
 def test_multi_phase_fixture_accepts_memory_blocked_by_the_last_phase_doc_sync_task(tmp_path):
     root = make_tree(tmp_path)
     edit_json(root / FIXTURES_REL / "multi-phase-memory-finalize.json", _memory_blocked_by_doc_sync)
+    result = run_tool("workflow_replay_check.py", root)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_sanity_replay_accepts_a_stray_write_once_the_user_adjudicated_it(tmp_path):
+    root = make_tree(tmp_path)
+    edit_json(root / FIXTURES_REL / "qa-sanity-happy-path.json", _sanity_adjudicated_stray_cleared)
     result = run_tool("workflow_replay_check.py", root)
     assert result.returncode == 0, result.stdout + result.stderr
 

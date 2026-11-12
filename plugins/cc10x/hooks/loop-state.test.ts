@@ -710,6 +710,19 @@ test('43. probe, standard and unscoped QA artifacts keep the harness chain', () 
   )
 })
 
+test('43b. an unrecognised qa_scope warns and still falls back to the harness chain', () => {
+  const warnings: string[] = []
+  const artifact: Artifact = { workflow_uuid: 'wf-1', workflow_type: 'QA', qa: { qa_scope: 'Sanity' } }
+  const steps = deriveSteps(artifact, [record('workflow_started')], [], warnings)
+  expect(steps.map(s => s.agent + '/' + s.phase)).toEqual(ROUTES.QA.map(r => r.agent + '/' + r.phase))
+  expect(warnings).toEqual(['unknown qa_scope: Sanity'])
+  for (const qa of [{ qa_scope: 'probe' }, { qa_scope: 'standard' }, { qa_scope: 'sanity' }, { qa_scope: null }, {}]) {
+    const quiet: string[] = []
+    deriveSteps({ workflow_uuid: 'wf-1', workflow_type: 'QA', qa }, [record('workflow_started')], [], quiet)
+    expect(quiet).toEqual([])
+  }
+})
+
 test('44. a QA regression artifact keeps QA_REGRESSION even when its qa_scope is sanity', () => {
   const artifact: Artifact = { workflow_uuid: 'wf-1', workflow_type: 'QA', source_wf: 'wf-0', qa: { qa_scope: 'sanity' } }
   const events = [record('workflow_started'), record('result_persisted', 'qa-executor', 're-qa-execute', 'PASS')]

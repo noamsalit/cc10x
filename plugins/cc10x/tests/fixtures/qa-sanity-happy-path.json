@@ -45,6 +45,15 @@
         "ts": "2026-11-11T09:40:00Z"
       },
       {
+        "event": "out_of_run_writes_recorded",
+        "phase": "qa-execute",
+        "ts": "2026-11-11T09:41:00Z",
+        "details": {
+          "added": 0,
+          "total": 0
+        }
+      },
+      {
         "event": "memory_finalized",
         "phase": "memory-finalize",
         "ts": "2026-11-11T09:45:00Z"
@@ -64,7 +73,8 @@
         "report": ".cc10x/qa/wf-20261111T090000Z-qa-sanity/report.md",
         "setup_record": null
       },
-      "bug_candidates": []
+      "bug_candidates": [],
+      "out_of_run_writes": []
     }
   },
   "relevant_tasks": {

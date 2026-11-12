@@ -4028,8 +4028,15 @@ PP55K_TOKENS = (
     "merge the executor's own `OUT_OF_RUN_WRITES` and the compare's differences into the list already stored at `qa.out_of_run_writes`",
     "append an `out_of_run_writes_recorded` event",
     "A re-dispatch's return merges into the stored list and never replaces it",
-    # 4.3 N3: adjudicate, re-record the baseline, then a fresh run
-    "After the user adjudicates the stray writes the router appends an `out_of_run_writes_adjudicated` event, re-records the baseline, and only then offers a fresh sanity run",
+    # M2/F1: one rule for the stored list, the PASS gate, the adjudication and the baseline
+    "The stored list keeps every entry as the record and is only merged into, never replaced",
+    "The PASS gate counts only the entries merged after the latest `out_of_run_writes_adjudicated` event (all entries when there is none)",
+    "After the user adjudicates the stray writes the router appends an `out_of_run_writes_adjudicated` event",
+    "and re-records the baseline for this same workflow",
+    "a fresh sanity run is simply a new workflow with its own ledger and its own baseline",
+    "The adjudication re-records it for this same workflow, never for a fresh run",
+    "`details.added` is how many entries this return merged and `details.total` the stored length after the merge",
+    "`details.recorded_count` is the stored length at that moment",
     "forbids PASS and forces `STATUS: BLOCKED` (`missing-input`): an unchecked compare is not a clean one",
     "When `LEAKED_RESOURCES` is non-empty, or `TEARDOWN_STATUS` is `leaked` or `not_run`",
     "whether or not any bug candidate exists, before any DEBUG offer",
@@ -4047,10 +4054,31 @@ PP55K_RESUME_START = re.compile(r"(?m)^#### Resume and refusal rules$")
 PP55K_RESUME_TOKENS = (
     "**No remediation path.** A sanity run has no harness builder and no harness reviewer",
     "the only re-dispatch is the same-workflow restore re-dispatch after a leak",
+    # M3: the durable stray-write state is reloaded on resume
+    "reload `qa.out_of_run_writes` and the recorded baseline from the artifact before the next return's merge or the leak message",
+)
+PP55K_STALE_TOKENS = (
+    "and only then offers a fresh sanity run",
+    "then the baseline is re-recorded before a fresh run",
+    "(a new workflow with a new ledger and a new baseline); the stored list stays",
+)
+PP55K_EVENT_START = "Event types the router appends:"
+PP55K_EVENT_END = "- `finding_dropped` is a `status_history` entry"
+PP55K_EVENT_TOKENS = (
+    "`bug_candidates_recorded` (QA `qa-executor` or `qa-sanity-executor` return",
+    "`details.count`",
+    "`out_of_run_writes_recorded` (QA `qa-sanity-executor` return",
+    "`details.added`",
+    "`details.total`",
+    "`out_of_run_writes_adjudicated` (QA sanity run",
+    "`details.recorded_count`",
 )
 PP55K_POLICY_TOKENS = (
     "a non-empty `OUT_OF_RUN_WRITES` is `FAIL`, a leak re-dispatch keeps the baseline and the first run's `OUT_OF_RUN_WRITES`",
     "durable at `qa.out_of_run_writes`",
+    "merged on every return, never replaced",
+    "counts only entries merged after the latest `out_of_run_writes_adjudicated` event",
+    "re-records the baseline for the same workflow",
     "A gate carrying `OUT_OF_RUN_WRITES` but no leak is `FAIL` with `NEXT_ACTION: complete`",
 )
 PP55K_ORDER = (
@@ -8605,6 +8633,19 @@ def main() -> int:
             pp55k_faults.append(
                 f"the bug_candidates_recorded write must precede the DEBUG offer ({o1}, {o2})"
             )
+    flat_ref55 = _flat(ref_norm55)
+    pp55k_faults += [
+        f"the reference still carries stale wording {s[:60]!r}" for s in PP55K_STALE_TOKENS if _flat(s) in flat_ref55
+    ]
+    policy55_events = _normative(HOOK_POLICY.read_text(encoding="utf-8"))
+    ev_a55, ev_b55 = policy55_events.find(PP55K_EVENT_START), policy55_events.find(PP55K_EVENT_END)
+    if not 0 <= ev_a55 < ev_b55:
+        pp55k_faults.append("the policy event-type list window is missing")
+    else:
+        ev_flat55 = _flat(policy55_events[ev_a55:ev_b55])
+        pp55k_faults += [
+            f"the event-type list is missing {s[:60]!r}" for s in PP55K_EVENT_TOKENS if _flat(s) not in ev_flat55
+        ]
     resume_at55 = PP55K_RESUME_START.search(ref_norm55)
     if not resume_at55:
         pp55k_faults.append("the sanity resume window is missing")
@@ -8630,6 +8671,10 @@ def main() -> int:
         pp55k_faults += [
             f"the policy row is missing {t[:70]!r}"
             for t in PP55K_POLICY_TOKENS if _flat(t) not in _flat(policy_rows55[0])
+        ]
+        pp55k_faults += [
+            f"the policy row still carries stale wording {s[:60]!r}"
+            for s in PP55K_STALE_TOKENS if _flat(s) in _flat(policy_rows55[0])
         ]
         if "`qa.bug_candidates`" not in policy_rows55[0]:
             pp55k_faults.append("the policy row does not carry the qa.bug_candidates persistence rule")
