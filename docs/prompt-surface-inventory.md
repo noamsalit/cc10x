@@ -56,11 +56,17 @@ Hooks (`plugins/cc10x/hooks/hooks.json`) and tools (`plugins/cc10x/tools/`) are 
 - Tier: 1
 - Purpose: runs an approved QA plan, records per-scenario evidence, emits bug candidates; never edits test or product code
 
+### qa-sanity-executor
+
+- Path: `plugins/cc10x/agents/qa-sanity-executor.md`
+- Tier: 1
+- Purpose: runs an approved click-and-check QA checklist against an existing environment with the session's own tools, verifies every changed state was restored; never edits test or product code
+
 ### agent-common
 
 - Path: `plugins/cc10x/skills/agent-common/SKILL.md`
 - Tier: 1
-- Purpose: preamble preloaded into 13 agents: memory protocol, contract format, output rules
+- Purpose: preamble preloaded into 14 agents: memory protocol, contract format, output rules
 
 ### memory-and-handoff
 

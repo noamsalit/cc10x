@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>1 router</strong> &nbsp;·&nbsp; <strong>14 specialist agents</strong> &nbsp;·&nbsp; <strong>21 skills</strong> &nbsp;·&nbsp; <strong>8 workflows</strong>
+  <strong>1 router</strong> &nbsp;·&nbsp; <strong>15 specialist agents</strong> &nbsp;·&nbsp; <strong>21 skills</strong> &nbsp;·&nbsp; <strong>8 workflows</strong>
 </p>
 
 <p align="center">
@@ -201,7 +201,7 @@ The router picks the workflow from the request's primary deliverable. When more 
 | 2 | **PLAN** | plan, design, architect, roadmap, spec, brainstorm | Turn rough intent into an execution-ready plan with explicit decisions, then a bounded fresh review (`planner` → `plan-gap-reviewer`) |
 | 3 | **REVIEW** | review, audit, analyze, assess | High-signal review with confidence thresholds and file:line citations (`code-reviewer`). Advisory only: never creates code-changing tasks |
 | 4 | **ORIENT** | zoom out, explain, "how does X work", "walk me through" | Read-only orientation answered inline: no agents, no phase graph, no writes |
-| 5 | **QA** | test, QA, e2e, integration test, test plan, regression | Testing the code is the deliverable: grants negotiation → topology recalled from `~/.cc10x/qa/topology/` → survey (user action inventory + behaviour-varying surface) → test plan → plan review → on-screen plan approval → environment → execution (`qa-researcher` ×N → `plan-gap-reviewer` → `qa-harness-builder` → `qa-executor`) |
+| 5 | **QA** | test, QA, e2e, integration test, test plan, regression | Testing the code is the deliverable: grants negotiation → topology recalled from `~/.cc10x/qa/topology/` → survey (user action inventory + behaviour-varying surface) → test plan → plan review → on-screen plan approval → environment → execution (`qa-researcher` ×N → `plan-gap-reviewer` → `qa-harness-builder` → `qa-executor`). A run scoped to `sanity` is lean: a user-fenced map and a click-and-check checklist, no harness, run by `qa-sanity-executor` |
 | 6 | **TRIAGE** | triage, "incoming issues" | Categorize and verify incoming issues or PRs and write agent-ready briefs (`triage-agent`). Advisory only |
 | 7 | **CODEBASE-HEALTH** | codebase health, deepening, shallow modules | Scan for deepening candidates and produce an HTML report (`architecture-scanner`). Advisory only |
 | 8 | **BUILD** | build, implement, create, add (and everything else) | Clarify scope → TDD implementation → adversarial review → integration verification (`component-builder` → `code-reviewer` ∥ `failure-hunter` → `integration-verifier`) |
@@ -501,7 +501,7 @@ Agents do not own workflow state. They return structured results. The router int
 
 #### 2. Agents are narrow specialists
 
-The 14 shipped subagents are intentionally specialized; the table under [The 14 Agents](#the-14-agents) lists each one. Each agent is optimized for one role. This keeps prompts sharper and makes workflow behavior easier to reason about.
+The 15 shipped subagents are intentionally specialized; the table under [The 15 Agents](#the-15-agents) lists each one. Each agent is optimized for one role. This keeps prompts sharper and makes workflow behavior easier to reason about.
 
 #### 3. Skills are reusable local instructions
 
@@ -627,7 +627,7 @@ WORKFLOW STATE (.cc10x/workflows/)
 
 ---
 
-### The 14 Agents
+### The 15 Agents
 
 | Agent | Purpose | Key Behavior |
 | ------- | --------- | -------------- |
@@ -645,6 +645,7 @@ WORKFLOW STATE (.cc10x/workflows/)
 | **qa-researcher** | QA route: surveys ONE source (code, spec docs, tickets, or cc10x artifacts) | Read-only; produces a per-source report (user flow, system flow, user action inventory, observation points, behaviour-varying surface (auth, flags/config, limits)) that the router consolidates into the feature map — it does not write the test plan |
 | **qa-harness-builder** | QA route: builds the test environment | Provisions services, isolation and fixtures; extends the existing live-harness manifest, never forks it |
 | **qa-executor** | QA route: runs the plan and reports | Fills the router-seeded `qa-report.template.md` in place; teardown is verified, not assumed |
+| **qa-sanity-executor** | QA route, `sanity` scope: runs an approved click-and-check checklist and reports | Uses the session's own browser, database and log tools against an existing environment; builds no harness and writes no test code; verifies every state it changed was restored |
 
 ---
 
@@ -656,7 +657,7 @@ Skills are **loaded automatically by agents**. You never invoke them directly.
 | ------- | --------- | --------- |
 | **agent-common** | every agent except plan-gap-reviewer | Shared preamble: memory protocol, CONTRACT envelope, output rules |
 | **memory-and-handoff** | main session (router-gated) | Persist context across compaction; portable handoff package |
-| **verification** | component-builder, bug-investigator, code-reviewer, integration-verifier, doc-syncer, qa-harness-builder, qa-executor | Evidence before claims: gate function, validation levels, evidence array |
+| **verification** | component-builder, bug-investigator, code-reviewer, integration-verifier, doc-syncer, qa-harness-builder, qa-executor, qa-sanity-executor | Evidence before claims: gate function, validation levels, evidence array |
 | **building** | component-builder, bug-investigator | TDD RED-GREEN-REFACTOR, false-RED guard, integration & live proof |
 | **debugging** | bug-investigator | Root cause analysis, feedback loop first, blast radius after fix |
 | **code-review** | code-reviewer, failure-hunter, main session | Adversarial review modes; verify human/external review feedback before agreeing or implementing |
@@ -671,7 +672,7 @@ Skills are **loaded automatically by agents**. You never invoke them directly.
 | **codebase-design** | planner, component-builder, bug-investigator, code-reviewer, architecture-scanner | Canonical deep-module vocabulary: module, interface, depth, seam, adapter, leverage, locality |
 | **domain-modeling** | planner, doc-syncer, triage-agent; component-builder (read-only mode) | Active glossary discipline: challenge terms, sharpen language, write CONTEXT.md + ADRs |
 | **mcp-cli** | researcher | On-demand MCP server use without permanent context pollution |
-| **qa-strategy** | qa-researcher, qa-harness-builder, qa-executor (and read as a coverage lens by plan-gap-reviewer on QA plan reviews) | Test-system design: tier selection, scenario matrices, environment topology, fixture lifecycle, flake sources |
+| **qa-strategy** | qa-researcher, qa-harness-builder, qa-executor, qa-sanity-executor (and read as a coverage lens by plan-gap-reviewer on QA plan reviews) | Test-system design: tier selection, scenario matrices, environment topology, fixture lifecycle, flake sources |
 | **update** | maintainers | Maintenance meta-skill for updating cc10x itself |
 | **cc10x-guide** | users asking about cc10x (model-invoked) | Answers questions about cc10x itself: install, setup, workflows, memory, troubleshooting; never executes work |
 | **resolving-merge-conflicts** | any agent hitting a git conflict (model-invoked) | Resolve merge/rebase conflicts hunk by hunk by intent; never --abort |
@@ -797,7 +798,7 @@ plugins/cc10x/
 │   └── docs_rot_baseline.json
 ├── templates/
 │   ├── {coverage-thresholds,live-harness.template}.json
-│   └── {doc-target-overlay,qa-env-plan.template,qa-feature-map.template,qa-report.template,qa-setup.template,qa-test-plan.template,qa-topology.template}.md
+│   └── {doc-target-overlay,qa-env-plan.template,qa-feature-map.template,qa-report.template,qa-sanity-plan.template,qa-setup.template,qa-test-plan.template,qa-topology.template}.md
 ├── tests/
 │   ├── fixtures/
 │   └── live/
@@ -805,7 +806,7 @@ plugins/cc10x/
 │   ├── BASELINE.md
 │   └── cases/
 ├── agents/
-│   └── {architecture-scanner,bug-investigator,code-reviewer,component-builder,doc-syncer,failure-hunter,integration-verifier,plan-gap-reviewer,planner,qa-executor,qa-harness-builder,qa-researcher,researcher,triage-agent}.md
+│   └── {architecture-scanner,bug-investigator,code-reviewer,component-builder,doc-syncer,failure-hunter,integration-verifier,plan-gap-reviewer,planner,qa-executor,qa-harness-builder,qa-researcher,qa-sanity-executor,researcher,triage-agent}.md
 │
 └── skills/
     ├── cc10x-router/

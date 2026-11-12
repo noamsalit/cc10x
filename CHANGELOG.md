@@ -19,6 +19,15 @@
 
 ## [Unreleased]
 
+### QA sanity scope
+
+A QA request can now run at `sanity` scope: a quick click-and-check pass over one named feature, for example only the billing setting, instead of the full harness route.
+
+- **Lean chain.** A user-fenced feature map, a short checklist, one fresh plan review and the user's approval, then one agent, `qa-sanity-executor`, runs the checklist with the session's own browser, database and log tools against an environment that already exists. No harness is built and no test code is written.
+- **Restore is verified.** Every state the run changed is recorded before the change and read back after; a leaked change or a write outside the run fails the verdict.
+- **Guards.** New prompt-clause assertions, a replay fixture with its mutants and loop-pane chain tests pin the scope; `qa-executor` is unchanged.
+- **Docs.** The README and guide counts now read 15 agents, and the agent table, template tree and QA route rows mention the sanity scope.
+
 ### Loop pane
 
 A Claude Code mod inside the plugin shows a running cc10x workflow without changing the router. `hooks/hooks.json` gains `"modules": ["./register.tsx"]` beside the unchanged `hooks` object, and `plugin.json` gains `"types": "./types/index.d.ts"`.
