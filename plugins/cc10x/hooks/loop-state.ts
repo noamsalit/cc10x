@@ -138,7 +138,9 @@ function chainOf(artifact: Artifact, remediation: boolean, warnings: string[]): 
   const scopes = [artifact.build_scope, obj(artifact.results).build_scope]
   const trivial = scopes.includes('trivial') && !scopes.includes('standard')
   const regression = type === 'QA' && str(artifact.source_wf)
-  const key = type === 'BUILD' && trivial ? 'BUILD_TRIVIAL' : regression ? 'QA_REGRESSION' : type
+  // A regression run keeps its own chain even when the source workflow was a sanity run.
+  const sanity = type === 'QA' && !regression && obj(artifact.qa).qa_scope === 'sanity'
+  const key = type === 'BUILD' && trivial ? 'BUILD_TRIVIAL' : sanity ? 'QA_SANITY' : regression ? 'QA_REGRESSION' : type
   // Own keys only: a type naming an Object.prototype key ('constructor') is unknown, never a chain.
   const route = Object.hasOwn(ROUTES, key) ? ROUTES[key] : undefined
   const fix = Object.hasOwn(REMEDIATION, key) ? REMEDIATION[key] : undefined

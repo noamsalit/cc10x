@@ -51,6 +51,17 @@ export const ROUTES: Record<string, Route[]> = {
     { agent: 'qa-executor', phase: 'qa-execute' },
     memory,
   ],
+  // qa_scope=sanity (qa-sanity-workflow.md): no preflight, harness build, review or hunt. There is no
+  // REMEDIATION.QA_SANITY: a sanity run has no REM-FIX path, so a remediation event warns instead.
+  QA_SANITY: [
+    { agent: 'qa-researcher', phase: 'qa-research' },
+    { agent: 'planner', phase: 'qa-plan' },
+    { agent: 'plan-gap-reviewer', phase: 'qa-plan-review' },
+    { agent: 'planner', phase: 'qa-re-plan' },
+    { agent: 'plan-gap-reviewer', phase: 'qa-plan-review-2' },
+    { agent: 'qa-sanity-executor', phase: 'qa-execute' },
+    memory,
+  ],
   // A QA workflow with source_wf set is a regression run (qa-workflow.md section 6): the executor only.
   QA_REGRESSION: [{ agent: 'qa-executor', phase: 're-qa-execute' }, memory],
   TRIAGE: [{ agent: 'triage-agent', phase: 'triage' }, memory],

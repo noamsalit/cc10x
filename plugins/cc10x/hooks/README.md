@@ -170,6 +170,7 @@ The mod's tests (`loop-pane.test.tsx`, `loop-state.test.ts`) run with
 - The `doc-syncer` row stays pending when memory sets `DIFF_DRIVEN_DOCS: skip`; the mod
   cannot see that setting.
 - A QA workflow shows the full QA chain; steps its probe never runs stay pending.
+- A QA workflow with `qa.qa_scope` set to `sanity` shows the sanity chain (research, plan, plan review, re-plan, second review, `qa-sanity-executor`, memory) and has no remediation chain.
 
 ## Internal Publication Audit
 

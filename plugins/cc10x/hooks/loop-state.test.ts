@@ -292,7 +292,9 @@ const artifactOf = (key: string): Artifact =>
     ? { workflow_uuid: 'wf-1', workflow_type: 'BUILD', build_scope: 'trivial' }
     : key === 'QA_REGRESSION'
       ? { workflow_uuid: 'wf-1', workflow_type: 'QA', source_wf: 'wf-0' }
-      : { workflow_uuid: 'wf-1', workflow_type: key }
+      : key === 'QA_SANITY'
+        ? { workflow_uuid: 'wf-1', workflow_type: 'QA', qa: { qa_scope: 'sanity' } }
+        : { workflow_uuid: 'wf-1', workflow_type: key }
 
 test('20. on every ROUTES and REMEDIATION chain one spawn of any agent runs exactly one row', () => {
   const tables: [Record<string, { agent: string; phase: string }[]>, boolean][] = [
@@ -581,8 +583,9 @@ test('35. an empty workflow_uuid falls back to workflow_id', () => {
 })
 
 test('36. every route a router path can remediate has a REMEDIATION chain; the rest warn instead of falling back', () => {
-  // review-workflow.md forbids REVIEW remediation; PLAN, TRIAGE and CODEBASE-HEALTH create no REM-FIX.
-  const never = ['PLAN', 'REVIEW', 'TRIAGE', 'CODEBASE-HEALTH']
+  // review-workflow.md forbids REVIEW remediation; PLAN, TRIAGE and CODEBASE-HEALTH create no REM-FIX;
+  // a sanity QA run has no harness to remediate (qa-sanity-workflow.md, resume and refusal rules).
+  const never = ['PLAN', 'REVIEW', 'TRIAGE', 'CODEBASE-HEALTH', 'QA_SANITY']
   expect(Object.keys(ROUTES).filter(k => !never.includes(k)).sort()).toEqual(['BUILD', 'BUILD_TRIVIAL', 'DEBUG', 'QA', 'QA_REGRESSION'])
   expect(Object.keys(REMEDIATION).sort()).toEqual(['BUILD', 'BUILD_TRIVIAL', 'DEBUG', 'QA', 'QA_REGRESSION'])
 
@@ -670,4 +673,63 @@ test('41. insideRoot: the root itself and paths under it, trailing slashes ignor
   expect(insideRoot('/p/nx', '/p/n')).toBe(false)
   expect(insideRoot('/p', '/p/n')).toBe(false)
   expect(insideRoot('/tmp/x', '/')).toBe(true)
+})
+
+const SANITY_DONE = [
+  'qa-researcher/qa-research done PASS',
+  'planner/qa-plan done PASS',
+  'plan-gap-reviewer/qa-plan-review done PASS',
+  'planner/qa-re-plan done PASS',
+  'plan-gap-reviewer/qa-plan-review-2 done PASS',
+  'qa-sanity-executor/qa-execute done PASS',
+  'router/memory-finalize done PASS',
+]
+
+test('42. a sanity QA workflow shows the sanity chain: no harness rows, the sanity executor at qa-execute', () => {
+  const chain = ROUTES.QA_SANITY.map(r => record('result_persisted', r.agent, r.phase, 'PASS'))
+  const done = synthetic('QA_SANITY', [record('workflow_started'), ...chain])
+  expect(brief(done.steps)).toEqual(SANITY_DONE)
+  expect(done.warnings).toEqual([])
+
+  const early = synthetic('QA_SANITY', [record('workflow_started'), record('result_persisted', 'qa-researcher', 'qa-research', 'PASS')])
+  expect(early.steps.map(s => s.phase)).toEqual([
+    'qa-research', 'qa-plan', 'qa-plan-review', 'qa-re-plan', 'qa-plan-review-2', 'qa-execute', 'memory-finalize',
+  ])
+  expect(bandLine(early, NOW)).toBe('cc10x QA · next: planner')
+})
+
+test('43. probe, standard and unscoped QA artifacts keep the harness chain', () => {
+  for (const qa of [{ qa_scope: 'probe' }, { qa_scope: 'standard' }, { qa_scope: null }, {}, 'sanity']) {
+    const artifact: Artifact = { workflow_uuid: 'wf-1', workflow_type: 'QA', qa }
+    expect(deriveSteps(artifact, [record('workflow_started')], []).map(s => s.agent + '/' + s.phase)).toEqual(
+      ROUTES.QA.map(r => r.agent + '/' + r.phase),
+    )
+  }
+  expect(deriveSteps({ workflow_uuid: 'wf-1', workflow_type: 'QA' }, [record('workflow_started')], []).map(s => s.phase)).toEqual(
+    ROUTES.QA.map(r => r.phase),
+  )
+})
+
+test('44. a QA regression artifact keeps QA_REGRESSION even when its qa_scope is sanity', () => {
+  const artifact: Artifact = { workflow_uuid: 'wf-1', workflow_type: 'QA', source_wf: 'wf-0', qa: { qa_scope: 'sanity' } }
+  const events = [record('workflow_started'), record('result_persisted', 'qa-executor', 're-qa-execute', 'PASS')]
+  expect(brief(deriveSteps(artifact, events, []))).toEqual(['qa-executor/re-qa-execute done PASS', 'router/memory-finalize pending'])
+})
+
+test('45. a harness-chain result on a sanity artifact never completes the sanity executor row', () => {
+  const events = [
+    record('workflow_started'),
+    record('result_persisted', 'qa-executor', 'qa-execute', 'PASS'),
+    record('result_persisted', 'qa-harness-builder', 'qa-build', 'PASS'),
+  ]
+  const steps = deriveSteps(artifactOf('QA_SANITY'), events, [])
+  expect(row(steps, 'qa-sanity-executor', 'qa-execute')).toMatchObject({ status: 'pending', decision: null })
+  expect(steps.filter(s => s.extra).map(s => s.agent + '/' + s.phase)).toEqual(['qa-executor/qa-execute', 'qa-harness-builder/qa-build'])
+})
+
+test('46. a remediation event on a sanity artifact warns instead of falling back to another chain', () => {
+  const warnings: string[] = []
+  const steps = deriveSteps(artifactOf('QA_SANITY'), [record('workflow_started'), record('remediation_created')], [], warnings)
+  expect(warnings).toEqual(['no remediation chain for QA_SANITY'])
+  expect(steps.map(s => s.phase)).toEqual(ROUTES.QA_SANITY.map(r => r.phase))
 })

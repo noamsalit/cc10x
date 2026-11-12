@@ -23,7 +23,7 @@ PLUGIN_ROOT = SCRIPTS_DIR.parent
 ROUTES_TS = PLUGIN_ROOT / "hooks" / "loop-routes.ts"
 ROUTER_SKILL = PLUGIN_ROOT / "skills" / "cc10x-router" / "SKILL.md"
 AGENTS_DIR = PLUGIN_ROOT / "agents"
-ROUTE_KEYS = ("BUILD", "BUILD_TRIVIAL", "PLAN", "DEBUG", "REVIEW", "QA", "QA_REGRESSION", "TRIAGE", "CODEBASE-HEALTH")
+ROUTE_KEYS = ("BUILD", "BUILD_TRIVIAL", "PLAN", "DEBUG", "REVIEW", "QA", "QA_SANITY", "QA_REGRESSION", "TRIAGE", "CODEBASE-HEALTH")
 
 
 def router_phase_enum() -> set[str]:
