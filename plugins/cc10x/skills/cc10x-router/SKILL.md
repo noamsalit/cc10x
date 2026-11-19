@@ -278,7 +278,7 @@ TaskCreate({
 1. Immediately create the workflow artifact and event log. **Do NOT hand-type the artifact JSON.** Copy the canonical skeleton, then substitute only the live fields:
 
 ```text
-Bash(command="mkdir -p .cc10x/workflows && cp \"${CLAUDE_PLUGIN_ROOT}/skills/cc10x-router/references/workflow-artifact.skeleton.json\" .cc10x/workflows/{workflow_uuid}.json")
+Bash(command="mkdir -p .cc10x/workflows && cp \"${CLAUDE_PLUGIN_ROOT}/skills/cc10x-router/references/workflow-artifact.skeleton.json\" .cc10x/workflows/{workflow_uuid}.json && chmod u+w .cc10x/workflows/{workflow_uuid}.json")
 ```
 
 Then `Edit` the copied file, replacing each placeholder token with the live value (the skeleton carries every required key; undecided fields such as `verification_rigor` ship as `null` and the router sets them explicitly later — you only fill these placeholders now):

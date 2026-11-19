@@ -3179,6 +3179,16 @@ ASSERTIONS = [
         "a pre-filled default makes plan_trust_gate's must-be-explicit check unable to fire",
     ),
     A(
+        "router: the step-1 skeleton copy out of the read-only install ends writable (chmod u+w on the copy)",
+        SKILLS / "cc10x-router" / "SKILL.md",
+        lambda text: re.search(
+            r"cp \\\"\$\{CLAUDE_PLUGIN_ROOT\}/skills/cc10x-router/references/workflow-artifact\.skeleton\.json\\\" \.cc10x/workflows/\{workflow_uuid\}\.json && chmod u\+w \.cc10x/workflows/\{workflow_uuid\}\.json",
+            text,
+        )
+        is not None,
+        "the plugin install is read-only, so a bare cp leaves the workflow artifact unwritable and every later artifact edit fails",
+    ),
+    A(
         "remediation: producers of the gate fields are named per agent, declared in the contracts, and the gates still fail closed",
         SKILLS / "cc10x-router" / "references" / "remediation-and-research.md",
         lambda text: re.search(r"`AMENDED_FILES`, `STALE_SWEEP` and `RECONCILIATION_RERUN` are produced by `planner` on a `phase:qa-re-plan` return", text) is not None

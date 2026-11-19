@@ -251,6 +251,8 @@ The `sanity` scope is a deliberately lean tier for a user who asked for it by na
 
 **The two mandatory sections that make it trustworthy.** The DB and log observation points name every query and log source the rows rely on, so the run reads the places the plan assumed; database access stays read-only. The restore section names, for every state a row changes, where its start value is read and how it is put back; the executor records the start values before the first change and reads each one back afterwards, and a state that does not read back equal to its start value fails the run.
 
+**Setup is a Prerequisites row, never a Checks row.** A row only drives and observes. A local flag override, a service start, a stub or a config swap is a prerequisite done by the user or the main session before the run and undone, with a read-back, after it; an environment mechanic the plan asserts (how a flag is set locally, the shape of a log line) is proven in code or by a read-only probe, or marked `assumption`. A feature that needs several environment states (flag off, then on) is run as one sanity run per state, never flipped mid-run.
+
 **What it never replaces.** It does not prove anything about repeatability, load, or states the front door cannot reach, and a green sanity run says so in its coverage gaps. It is not a smaller `standard` run: a request for a "smoke test" is not a request for it, and nothing escalates a run into it or out of it.
 
 ## Anti-patterns

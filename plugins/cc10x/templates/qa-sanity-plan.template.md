@@ -17,6 +17,22 @@
 **Environment:** {the existing environment the user named: its address and which account or tenant}
 **Must not touch:** {everything the fence excludes}
 
+## Environment mechanics
+
+<!-- Every environment mechanic the plan asserts (how a flag is set locally, the shape of a log line, whether a control renders under the current settings), with its basis: a code path you read, the output of a read-only probe, or the word `assumption`. An unproven mechanic is marked `assumption` here and shown to the user at the approval gate; it is never stated as fact elsewhere in the checklist. -->
+
+| Claim | Basis (code path, probe output or `assumption`) |
+| ----- | ----------------------------------------------- |
+| {the mechanic} | {where it was verified, or `assumption`} |
+
+## Prerequisites
+
+<!-- Every setup step the run needs: a local flag override, a service start, a stub, a config swap, a backend a UI row needs. A Checks row only drives and observes; it never performs setup. `main session` rows are environment, config and service state only, never source code: a source-level override is a `user` row. The router applies each `main session` row after approval, undoes it after the run and reads it back; a `user` row is read back and the user is asked to undo it. Never list this state under Restore. -->
+
+| What | Who (`user` or `main session`) | Undo after the run | Read back with |
+| ---- | ------------------------------ | ------------------ | -------------- |
+| {the setup step} | {user or main session} | {the exact undo} | {the command and the observation that shows it undone} |
+
 ## Checks
 
 <!-- One row per check, in execution order. Observation point is UI, DB or log, and a row that changes state says so in the action. The fence tag is `in` for a row inside the fence; a row outside it does not belong here. Every expected result must be able to fail: "page looks right" is not a result, "the saved value reads 25 and the audit log carries one update line" is. -->

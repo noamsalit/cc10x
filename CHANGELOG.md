@@ -25,6 +25,7 @@ A QA request can now run at `sanity` scope: a quick click-and-check pass over on
 
 - **Lean chain.** A user-fenced feature map, a short checklist, one fresh plan review and the user's approval, then one agent, `qa-sanity-executor`, runs the checklist with the session's own browser, database and log tools against an environment that already exists. No harness is built and no test code is written.
 - **Restore is verified.** Every state the run changed is recorded before the change and read back after; a leaked change or a write outside the run fails the verdict.
+- **Setup is a prerequisite.** A checklist row only drives and observes; a flag override, a service start or a stub is a `## Prerequisites` row applied after approval and undone with a read-back after the run, a failed read-back is a reported leak, the planner must prove or mark every environment mechanic it asserts, and a file copied out of the read-only install ends writable.
 - **Guards.** New prompt-clause assertions, a replay fixture with its mutants and loop-pane chain tests pin the scope; `qa-executor` is unchanged.
 - **Docs.** The README and guide counts now read 15 agents, and the agent table, template tree and QA route rows mention the sanity scope.
 

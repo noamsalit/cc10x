@@ -3887,6 +3887,7 @@ PP54_FENCE = "```"
 PP55_REF = ROUTER / "references" / "qa-sanity-workflow.md"
 PP55_AGENT = PLUGIN / "agents" / "qa-sanity-executor.md"
 PP55_TEMPLATE = PLUGIN / "templates" / "qa-sanity-plan.template.md"
+PP55_STRATEGY = PLUGIN / "skills" / "qa-strategy" / "SKILL.md"
 PP55_SELECTION_START = re.compile(r"(?m)^\*\*Sanity selection and overrides")
 PP55_0A = re.compile(r"(?m)^0a\. \*\*Capability discovery")
 PP55_PARA_END = re.compile(r"(?m)^$")
@@ -3920,7 +3921,8 @@ PP55_AGENT_PHASES = (
 PP55_ACTING = frozenset({"qa-research", "qa-execute"})
 PP55_FENCE_LINE = "Scope fence: {qa.scope_fence}"
 PP55D_HEADINGS = (
-    "## Scope fence", "## Checks", "## DB and log observation points", "## Restore", "## Totals",
+    "## Scope fence", "## Environment mechanics", "## Prerequisites", "## Checks",
+    "## DB and log observation points", "## Restore", "## Totals",
 )
 PP55D_CP = re.compile(
     r'cp \\"[^"\n]*templates/qa-sanity-plan\.template\.md\\" \.cc10x/qa/\{workflow_uuid\}/test-plan\.md'
@@ -3931,6 +3933,23 @@ PP55D_PLAN_TOKENS = (
     "Every check names its observation point",
 )
 PP55D_REVIEW_TOKENS = ("Do NOT ask for waves, tiers, coverage rollups or an env-plan.md",)
+# (d) amendment 4.5/4.6: the planner is told the executor's no-write rule (S1) and the
+# proof rule for environment mechanics (S2) on BOTH planning dispatches; the reviewer
+# lens (S3) rides on BOTH review dispatches
+PP55D_PLAN_BOTH_TOKENS = (
+    "The executor writes nothing but its report and run artifacts and changes application state only through the product's own front door",
+    "so a Checks row never edits code, config or env files, starts a service or flips a flag: put every such step in `## Prerequisites`",
+    "a `main session` row is limited to environment, config and service state (QA never edits product code) and any source-level override is a `user` row",
+    "State only environment mechanics you verified in code or by a read-only probe",
+    "list each in `## Environment mechanics` with its basis, or mark it `assumption`",
+)
+PP55D_REVIEW_BOTH_TOKENS = (
+    "every mechanic has a basis or an `assumption` mark, and spot-check one cited code path yourself",
+    "no Checks row performs setup",
+    "every check's prerequisite (a backend a UI row needs, a flag state) appears in `## Prerequisites`",
+    "no `main session` row edits source code",
+)
+PP55D_CHMOD = "&& chmod u+w .cc10x/qa/{workflow_uuid}/"
 # (e) the creation-shape blocker edges of the sanity graph, in order
 PP55E_EDGE = re.compile(r"TaskUpdate\(\{ taskId: (\w+), addBlockedBy: \[([^\]]*)\] \}\)")
 PP55E_EDGES = {
@@ -4084,6 +4103,49 @@ PP55K_POLICY_TOKENS = (
 PP55K_ORDER = (
     "before any DEBUG offer**",
     "The router offers DEBUG from `qa.bug_candidates`",
+)
+# (l) amendment 4.5/4.6: sanity setup is a Prerequisites table the router applies after the
+# gate and cursor and before the baseline, undoes after the compare, and reads back
+PP55L_START_MARK = "**Prerequisites.**"
+PP55L_PARA_TOKENS = (
+    "setup changes state, so the cursor must already read `qa-execute`",
+    "runs/prerequisites.md, a run file beside the state ledger (not an artifact key or an event)",
+    "a `status` column that runs `pending`, `applied`, then `undone` or `leaked`",
+    "an observation that still equals the undone one means the setup did not take: halt before dispatch",
+    "A `user` row is only read back: the router halts naming the row until the read-back shows it applied",
+    "so the router's setup is never an executor stray write, and there is still ONE dispatch",
+    "once the stray-write compare and merge are done (an undo before the compare would read as a stray write)",
+    "the router undoes each `main session` row itself, ASKS the user to undo each `user` row, and reads every row back",
+    "A read-back that differs from the row's undone observation is a prerequisite leak",
+    "records it in prerequisites.md and forces `STATUS` to FAIL through the severity-only rule (written to `results.qa_executor` and `report.md`), never PASS",
+    "A same-workflow leak re-dispatch keeps the prerequisites in place",
+    "A halt before dispatch, or a declined gate, still undoes the `applied` `main session` rows and asks the user to undo the `user` rows",
+    "A `main session` row is limited to environment, config and service state",
+    "never source code, because QA never edits product code; a source-level override is a `user` row",
+    "Resume reads prerequisites.md and branches on whether the executor's return was merged",
+    "before the return, re-verify each `applied` row by its read-back",
+    "after the return, never re-apply or re-dispatch",
+    "The user approves the table at the gate (`test_plan_approved` records it, no new event)",
+    "This is approved setup, not repair: it never fixes a defect the run finds, and the `QA never edits product code` rule of `qa-workflow.md` is untouched",
+    "Prerequisite state is never listed in `## Restore`",
+    "When every row is `N/A`, none of this runs and the behaviour is unchanged",
+)
+PP55L_BASELINE_MARK = "Before the dispatch, record for each repository"
+PP55L_DISPATCH_TOKEN = "Prerequisites are already in place; applying or undoing them is not your job."
+PP55L_GATE_TOKENS = (
+    "The on-screen checklist also shows every `assumption` mechanic and the `## Prerequisites` table",
+    "A checklist with any prerequisite row other than `N/A` is shown and asked even when the policy is `run`",
+)
+PP55L_RESUME_TOKENS = (
+    "read .cc10x/qa/{workflow_uuid}/runs/prerequisites.md first and follow the resume rule of the Prerequisites paragraph under Execute",
+    "re-verify each `applied` row by its read-back before anything else, never reapply blindly",
+)
+PP55L_STRATEGY_START = re.compile(r"(?m)^## Sanity tier")
+PP55L_STRATEGY_END = re.compile(r"(?m)^## Anti-patterns$")
+PP55L_STRATEGY_TOKENS = (
+    "Setup is a Prerequisites row, never a Checks row",
+    "done by the user or the main session before the run and undone, with a read-back, after it",
+    "is run as one sanity run per state, never flipped mid-run",
 )
 PP55K_POLICY_SENTENCE = "(an unchecked out-of-run-writes compare is one)"
 PP55K_POLICY_STALE = "a failed out-of-run-writes compare"
@@ -8385,6 +8447,24 @@ def main() -> int:
             pp55d_faults.append("the template cp does not come before the qa-plan dispatch")
     pp55d_faults += [f"qa-plan scaffold missing {t!r}" for t in PP55D_PLAN_TOKENS if t not in plan_task55]
     pp55d_faults += [f"qa-plan-review scaffold missing {t!r}" for t in PP55D_REVIEW_TOKENS if t not in review_task55]
+    for phase55 in ("qa-plan", "qa-re-plan"):
+        _, ptask55 = pp55_lines.get(phase55, ("", ""))
+        pp55d_faults += [
+            f"{phase55} scaffold missing {t[:70]!r}" for t in PP55D_PLAN_BOTH_TOKENS if t not in ptask55
+        ]
+    for phase55 in ("qa-plan-review", "qa-plan-review-2"):
+        _, rtask55 = pp55_lines.get(phase55, ("", ""))
+        pp55d_faults += [
+            f"{phase55} scaffold missing {t[:70]!r}" for t in PP55D_REVIEW_BOTH_TOKENS if t not in rtask55
+        ]
+    chmod_cp55 = [
+        ln for ln in ref_dec55.splitlines()
+        if ln.startswith("Bash(command=") and re.search(r"\bcp \\\"", ln)
+    ]
+    if len(chmod_cp55) != 2 or not all(PP55D_CHMOD in ln for ln in chmod_cp55):
+        pp55d_faults.append(
+            f"both sanity cp lines (checklist template, report template) must carry {PP55D_CHMOD}<destination>: {len(chmod_cp55)} cp line(s) found"
+        )
     check(
         "PP-55(d)",
         not pp55d_faults,
@@ -8687,6 +8767,64 @@ def main() -> int:
         f"same-workflow re-dispatch and a fresh run only after the restore; the unreadable-ledger "
         f"message says the values are unavailable; the agent contract and the policy row agree"
         + ("" if not pp55k_faults else " -- " + "; ".join(pp55k_faults)),
+    )
+
+    # (l) sanity prerequisites (amendments 4.5 and 4.6)
+    pp55l_faults: list[str] = []
+    pp55l_win, pp55l_fault = _pp41_window(ref_norm55, PP55K_START, PP55K_END, "sanity execute window")
+    pp55l_para = ""
+    if pp55l_fault:
+        pp55l_faults.append(pp55l_fault[:100])
+    else:
+        paras55 = [p for p in pp55l_win.split("\n\n") if p.lstrip().startswith(PP55L_START_MARK)]
+        if len(paras55) != 1:
+            pp55l_faults.append(f"the Prerequisites paragraph occurs {len(paras55)} times in the execute window, need 1")
+        else:
+            pp55l_para = _flat(paras55[0])
+            pp55l_faults += [f"Prerequisites paragraph missing {t[:70]!r}" for t in PP55L_PARA_TOKENS if t not in pp55l_para]
+    order55 = [
+        ("gate", ref_dec55.find("**Test-plan approval gate")),
+        ("cursor", ref_dec55.find(PP55E_CURSOR)),
+        ("prerequisites", ref_dec55.find(PP55L_START_MARK)),
+        ("baseline", ref_dec55.find(PP55L_BASELINE_MARK)),
+        ("dispatch", ref_dec55.find("phase:qa-execute\\n")),
+    ]
+    if not all(a[1] >= 0 for a in order55) or [a[1] for a in order55] != sorted(a[1] for a in order55):
+        pp55l_faults.append(
+            "order must be gate < cursor < Prerequisites paragraph < baseline sentence < qa-execute dispatch: "
+            + ", ".join(f"{n}@{pos}" for n, pos in order55)
+        )
+    _, exec_task55 = pp55_lines.get("qa-execute", ("", ""))
+    if PP55L_DISPATCH_TOKEN not in exec_task55:
+        pp55l_faults.append(f"the qa-execute dispatch lacks {PP55L_DISPATCH_TOKEN!r}")
+    if gate55_fault:
+        pp55l_faults.append(gate55_fault[:100])
+    else:
+        gate_flat55 = _flat(gate55)
+        pp55l_faults += [f"gate paragraph missing {t[:70]!r}" for t in PP55L_GATE_TOKENS if t not in gate_flat55]
+    resume_at_l55 = PP55K_RESUME_START.search(ref_norm55)
+    if not resume_at_l55:
+        pp55l_faults.append("the sanity resume window is missing")
+    else:
+        resume_l_flat55 = _flat(ref_norm55[resume_at_l55.start():])
+        pp55l_faults += [f"resume window missing {t[:70]!r}" for t in PP55L_RESUME_TOKENS if t not in resume_l_flat55]
+    strat_raw55 = PP55_STRATEGY.read_text(encoding="utf-8") if PP55_STRATEGY.is_file() else ""
+    strat_win55, strat_fault55 = _pp41_window(
+        _normative(strat_raw55), PP55L_STRATEGY_START, PP55L_STRATEGY_END, "qa-strategy sanity section"
+    )
+    if strat_fault55:
+        pp55l_faults.append(strat_fault55[:100])
+    else:
+        strat_flat55 = _flat(strat_win55)
+        pp55l_faults += [f"qa-strategy sanity section missing {t[:70]!r}" for t in PP55L_STRATEGY_TOKENS if t not in strat_flat55]
+    check(
+        "PP-55(l)",
+        not pp55l_faults,
+        f"sanity prerequisites: the Prerequisites paragraph ({len(pp55l_para.encode('utf-8'))}B) carries "
+        f"{len(PP55L_PARA_TOKENS)} clauses and sits gate < cursor < paragraph < baseline < dispatch; the "
+        f"dispatch says they are in place; the gate shows the table and asks even under policy run; the resume "
+        f"bullet and the qa-strategy sanity section agree"
+        + ("" if not pp55l_faults else " -- " + "; ".join(pp55l_faults)),
     )
 
     print(f"\nproperties checked: {', '.join(checked)}")
