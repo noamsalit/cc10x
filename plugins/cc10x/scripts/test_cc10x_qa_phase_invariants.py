@@ -3949,7 +3949,11 @@ PP55D_REVIEW_BOTH_TOKENS = (
     "every check's prerequisite (a backend a UI row needs, a flag state) appears in `## Prerequisites`",
     "no `main session` row edits source code",
 )
-PP55D_CHMOD = "&& chmod u+w .cc10x/qa/{workflow_uuid}/"
+# hunt M5: per cp line, the chmod targets the SAME destination and is chained with `&&` (a `;`
+# or a wrong target stays writable-by-accident and must not pass)
+PP55D_CHMOD_CP = re.compile(
+    r'\bcp \\"[^"\n]*\\" (\.cc10x/qa/\{workflow_uuid\}/\S+) && chmod u\+w \1"\)$'
+)
 # (e) the creation-shape blocker edges of the sanity graph, in order
 PP55E_EDGE = re.compile(r"TaskUpdate\(\{ taskId: (\w+), addBlockedBy: \[([^\]]*)\] \}\)")
 PP55E_EDGES = {
@@ -4072,7 +4076,7 @@ PP55K_TOKENS = (
 PP55K_RESUME_START = re.compile(r"(?m)^#### Resume and refusal rules$")
 PP55K_RESUME_TOKENS = (
     "**No remediation path.** A sanity run has no harness builder and no harness reviewer",
-    "the only re-dispatch is the same-workflow restore re-dispatch after a leak",
+    "the only re-dispatches are the grant gate's and the same-workflow restore re-dispatch after a leak",
     # M3: the durable stray-write state is reloaded on resume
     "reload `qa.out_of_run_writes` and the recorded baseline from the artifact before the next return's merge or the leak message",
 )
@@ -4111,25 +4115,37 @@ PP55L_PARA_TOKENS = (
     "setup changes state, so the cursor must already read `qa-execute`",
     "runs/prerequisites.md, a run file beside the state ledger (not an artifact key or an event)",
     "a `status` column that runs `pending`, `applied`, then `undone` or `leaked`",
-    "an observation that still equals the undone one means the setup did not take: halt before dispatch",
+    "Before applying a row the router runs its `Read back with` and records the observed start value in prerequisites.md",
+    "the undo is verified against that recorded start value, never against the planner's guessed undone value",
+    "a read-back that does not show the row's `Expected after apply` means the setup did not take: halt before dispatch (\"setup did not take\"), naming the row",
     "A `user` row is only read back: the router halts naming the row until the read-back shows it applied",
     "so the router's setup is never an executor stray write, and there is still ONE dispatch",
+    "Teardown runs only after the final return, an executor return the router does not follow with a re-dispatch",
     "once the stray-write compare and merge are done (an undo before the compare would read as a stray write)",
     "the router undoes each `main session` row itself, ASKS the user to undo each `user` row, and reads every row back",
-    "A read-back that differs from the row's undone observation is a prerequisite leak",
+    "A read-back that differs from the recorded start value, or that cannot run (it errors, times out, is unavailable, or returns nothing or unparsable output), is a prerequisite leak, because an unchecked read-back is not a clean one",
+    "names it with the command, the error or the expected and current values",
     "records it in prerequisites.md and forces `STATUS` to FAIL through the severity-only rule (written to `results.qa_executor` and `report.md`), never PASS",
-    "A same-workflow leak re-dispatch keeps the prerequisites in place",
+    "Both re-dispatches keep the prerequisites in place: the grant gate's re-dispatch (`qa-workflow.md`) and the same-workflow leak re-dispatch",
+    "so teardown waits for the later return or for the user's decline",
+    "The PASS/FAIL verdict is not shown to the user, `qa-execute` is not completed and memory-finalize is not dispatched until every non-`N/A` row is `undone` or `leaked`",
+    "an unanswered `user`-row ask or an unanswered leak re-dispatch offer included",
+    "carry the marker `teardown pending`, which is not a PASS, and the verdict replaces it once every row is settled",
     "A halt before dispatch, or a declined gate, still undoes the `applied` `main session` rows and asks the user to undo the `user` rows",
     "A `main session` row is limited to environment, config and service state",
     "never source code, because QA never edits product code; a source-level override is a `user` row",
-    "Resume reads prerequisites.md and branches on whether the executor's return was merged",
-    "before the return, re-verify each `applied` row by its read-back",
-    "after the return, never re-apply or re-dispatch",
+    "Resume reads prerequisites.md and branches on whether the final return was merged",
+    "with no re-dispatch pending or in flight",
+    "before the final return, re-verify each `applied` row by its read-back and apply the remaining `pending` rows",
+    "after the final return, never re-apply or re-dispatch",
+    "a re-dispatch pending or in flight is not a final return: start no undo, keep the rows in place",
+    "only continue the undo and read-back of the rows not yet `undone` or `leaked`",
     "The user approves the table at the gate (`test_plan_approved` records it, no new event)",
     "This is approved setup, not repair: it never fixes a defect the run finds, and the `QA never edits product code` rule of `qa-workflow.md` is untouched",
     "Prerequisite state is never listed in `## Restore`",
     "When every row is `N/A`, none of this runs and the behaviour is unchanged",
 )
+PP55L_TEMPLATE_HEADER = "| What | Who (`user` or `main session`) | Expected after apply | Undo after the run | Read back with |"
 PP55L_BASELINE_MARK = "Before the dispatch, record for each repository"
 PP55L_DISPATCH_TOKEN = "Prerequisites are already in place; applying or undoing them is not your job."
 PP55L_GATE_TOKENS = (
@@ -4139,6 +4155,8 @@ PP55L_GATE_TOKENS = (
 PP55L_RESUME_TOKENS = (
     "read .cc10x/qa/{workflow_uuid}/runs/prerequisites.md first and follow the resume rule of the Prerequisites paragraph under Execute",
     "re-verify each `applied` row by its read-back before anything else, never reapply blindly",
+    "start no undo while a re-dispatch is pending or in flight, and never re-dispatch once the final return is merged",
+    "the only re-dispatches are the grant gate's and the same-workflow restore re-dispatch after a leak, both with the prerequisites in place; teardown runs after the final return",
 )
 PP55L_STRATEGY_START = re.compile(r"(?m)^## Sanity tier")
 PP55L_STRATEGY_END = re.compile(r"(?m)^## Anti-patterns$")
@@ -8461,9 +8479,10 @@ def main() -> int:
         ln for ln in ref_dec55.splitlines()
         if ln.startswith("Bash(command=") and re.search(r"\bcp \\\"", ln)
     ]
-    if len(chmod_cp55) != 2 or not all(PP55D_CHMOD in ln for ln in chmod_cp55):
+    if len(chmod_cp55) != 2 or not all(PP55D_CHMOD_CP.search(ln) for ln in chmod_cp55):
         pp55d_faults.append(
-            f"both sanity cp lines (checklist template, report template) must carry {PP55D_CHMOD}<destination>: {len(chmod_cp55)} cp line(s) found"
+            "both sanity cp lines (checklist template, report template) must end `cp ... <dest> && chmod u+w <dest>` "
+            f"with the same destination and `&&` chaining: {len(chmod_cp55)} cp line(s) found"
         )
     check(
         "PP-55(d)",
@@ -8808,6 +8827,8 @@ def main() -> int:
     else:
         resume_l_flat55 = _flat(ref_norm55[resume_at_l55.start():])
         pp55l_faults += [f"resume window missing {t[:70]!r}" for t in PP55L_RESUME_TOKENS if t not in resume_l_flat55]
+    if PP55L_TEMPLATE_HEADER not in tpl_text55:
+        pp55l_faults.append(f"the template Prerequisites table lacks the header {PP55L_TEMPLATE_HEADER!r}")
     strat_raw55 = PP55_STRATEGY.read_text(encoding="utf-8") if PP55_STRATEGY.is_file() else ""
     strat_win55, strat_fault55 = _pp41_window(
         _normative(strat_raw55), PP55L_STRATEGY_START, PP55L_STRATEGY_END, "qa-strategy sanity section"
