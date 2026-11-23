@@ -4117,6 +4117,10 @@ PP55L_PARA_TOKENS = (
     "a `status` column that runs `pending`, `applied`, then `undone` or `leaked`",
     "Before applying a row the router runs its `Read back with` and records the observed start value in prerequisites.md",
     "the undo is verified against that recorded start value, never against the planner's guessed undone value",
+    "Every `Read back with` command must exit 0 and print an explicit observation in every state, including the absent one (for example `... || echo absent`)",
+    "that printed string is the start value and what every later read-back is compared with",
+    "A start read-back that cannot run halts before that row is applied, naming the row and the command or error",
+    "A row never applied (still `pending` at a halt or decline) needs no undo: it becomes `undone` once a read-back equals its recorded start value, or `not applied` when it has no start value yet",
     "a read-back that does not show the row's `Expected after apply` means the setup did not take: halt before dispatch (\"setup did not take\"), naming the row",
     "A `user` row is only read back: the router halts naming the row until the read-back shows it applied",
     "so the router's setup is never an executor stray write, and there is still ONE dispatch",
@@ -4128,7 +4132,7 @@ PP55L_PARA_TOKENS = (
     "records it in prerequisites.md and forces `STATUS` to FAIL through the severity-only rule (written to `results.qa_executor` and `report.md`), never PASS",
     "Both re-dispatches keep the prerequisites in place: the grant gate's re-dispatch (`qa-workflow.md`) and the same-workflow leak re-dispatch",
     "so teardown waits for the later return or for the user's decline",
-    "The PASS/FAIL verdict is not shown to the user, `qa-execute` is not completed and memory-finalize is not dispatched until every non-`N/A` row is `undone` or `leaked`",
+    "The PASS/FAIL verdict is not shown to the user, `qa-execute` is not completed and memory-finalize is not dispatched until every non-`N/A` row is `undone`, `not applied` or `leaked`",
     "an unanswered `user`-row ask or an unanswered leak re-dispatch offer included",
     "carry the marker `teardown pending`, which is not a PASS, and the verdict replaces it once every row is settled",
     "A halt before dispatch, or a declined gate, still undoes the `applied` `main session` rows and asks the user to undo the `user` rows",
@@ -4146,6 +4150,7 @@ PP55L_PARA_TOKENS = (
     "When every row is `N/A`, none of this runs and the behaviour is unchanged",
 )
 PP55L_TEMPLATE_HEADER = "| What | Who (`user` or `main session`) | Expected after apply | Undo after the run | Read back with |"
+PP55L_TEMPLATE_PLACEHOLDER = "a read-only command that exits 0 and prints an explicit observation in every state, the absent one included (for example `... || echo absent`)"
 PP55L_BASELINE_MARK = "Before the dispatch, record for each repository"
 PP55L_DISPATCH_TOKEN = "Prerequisites are already in place; applying or undoing them is not your job."
 PP55L_GATE_TOKENS = (
@@ -8827,8 +8832,11 @@ def main() -> int:
     else:
         resume_l_flat55 = _flat(ref_norm55[resume_at_l55.start():])
         pp55l_faults += [f"resume window missing {t[:70]!r}" for t in PP55L_RESUME_TOKENS if t not in resume_l_flat55]
-    if PP55L_TEMPLATE_HEADER not in tpl_text55:
-        pp55l_faults.append(f"the template Prerequisites table lacks the header {PP55L_TEMPLATE_HEADER!r}")
+    tpl_norm55 = _normative(tpl_text55)
+    if not re.search(r"(?m)^" + re.escape(PP55L_TEMPLATE_HEADER) + r"$", tpl_norm55):
+        pp55l_faults.append(f"the template Prerequisites table lacks the header {PP55L_TEMPLATE_HEADER!r} as a real line")
+    if PP55L_TEMPLATE_PLACEHOLDER not in tpl_norm55:
+        pp55l_faults.append(f"the template read-back column lacks {PP55L_TEMPLATE_PLACEHOLDER[:70]!r}")
     strat_raw55 = PP55_STRATEGY.read_text(encoding="utf-8") if PP55_STRATEGY.is_file() else ""
     strat_win55, strat_fault55 = _pp41_window(
         _normative(strat_raw55), PP55L_STRATEGY_START, PP55L_STRATEGY_END, "qa-strategy sanity section"

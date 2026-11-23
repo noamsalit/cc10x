@@ -27,11 +27,11 @@
 
 ## Prerequisites
 
-<!-- Every setup step the run needs: a local flag override, a service start, a stub, a config swap, a backend a UI row needs. A Checks row only drives and observes; it never performs setup. `main session` rows are environment, config and service state only, never source code: a source-level override is a `user` row. The router reads each row back before applying it and records the start value, applies each `main session` row after approval, checks `Expected after apply`, undoes it after the final return and reads it back against the recorded start value; a `user` row is read back and the user is asked to undo it. Never list this state under Restore. -->
+<!-- Every setup step the run needs: a local flag override, a service start, a stub, a config swap, a backend a UI row needs. A Checks row only drives and observes; it never performs setup. `main session` rows are environment, config and service state only, never source code: a source-level override is a `user` row. The router reads each row back before applying it and records the start value, applies each `main session` row after approval, checks `Expected after apply`, undoes it after the final return and reads it back against the recorded start value; a `user` row is read back and the user is asked to undo it. Every read-back must print something even when the state is absent, so a command that cannot run or prints nothing is a leak. Never list this state under Restore. -->
 
 | What | Who (`user` or `main session`) | Expected after apply | Undo after the run | Read back with |
 | ---- | ------------------------------ | -------------------- | ------------------ | -------------- |
-| {the setup step} | {user or main session} | {the read-back observation that shows it applied} | {the exact undo} | {the read-only command, run before the apply, after it and after the undo} |
+| {the setup step} | {user or main session} | {the read-back observation that shows it applied} | {the exact undo} | {a read-only command that exits 0 and prints an explicit observation in every state, the absent one included (for example `... || echo absent`), run before the apply, after it and after the undo} |
 
 ## Checks
 
