@@ -37,16 +37,24 @@ budget membership separately uses `source_workflow_uuid`.
 before raising a user gate, in this order:
 
 1. `inspect` the ledger and record its exact reasons.
-2. `reconcile`, then copy the returned projection into the workflow artifact.
-3. Retry `init` with the original `lineage_id` and `subject_id` in the original
-   state root, or retry `join` with the original source workflow for an
-   interrupted cross-root join; import unledgered history through `migration`
-   only with corroborated evidence. Copy each returned projection.
-4. Retry the original request once with the same IDs.
+2. `reconcile` when the workflow artifact already holds a projection mirror,
+   copy the returned projection into the artifact, then skip to step 4. `init`
+   and `join` refuse such a workflow with `already_initialized`, so they are
+   never the recovery there.
+3. Retry `init`, `join` or migration only when the workflow artifact holds no
+   projection mirror: retry `init` with the original `lineage_id` and
+   `subject_id` in the original state root, or retry `join` with the original
+   source workflow for an interrupted cross-root join; import unledgered history
+   through `migration` only with corroborated evidence. An `init` refused with
+   `invalid_policy` is not a recovery case: self-recovery never retries it
+   without its policy block (SKILL.md "Budget policy setting" owns that outcome).
+4. Retry the original request once with the original `lineage_id`, `subject_id`
+   and request IDs.
 5. If it still fails, record the exact reason, continue only work that needs no
    new reservation, and stop once.
 
-Recovery never lowers `charged_units`, removes events or resets a lineage.
+Copy only a non-null `projection`; a result without one leaves the mirror
+unchanged. Recovery never lowers `charged_units`, removes events or resets a lineage.
 
 ## CLI and storage
 
@@ -77,9 +85,11 @@ committed ledger and ignores a requested block. Only when the ledger holds an
 enabled block, every result that carries a `projection` also carries
 `auto_extension={evidence_ref,evidence_digest,unit_headroom,lane_headroom}`,
 never inside the v1 projection mirror. A missing `auto_extension` key means the
-policy is not in force for this ledger. Compare `auto_extension.evidence_digest`
-against the digest of the expected policy block before concluding a ceiling is
-reached.
+policy is not in force for this ledger. The router never computes this digest:
+it copies `auto_extension.evidence_digest` from the latest CLI result into the
+reservation's evidence row, and the CLI compares it with the ledger's policy. A
+mismatched digest leaves the grant ineligible and the reservation `blocked`:
+stop and report it, and never retry with another digest.
 
 The v1 projection carries `version`, `lineage_id`, `ledger_path`, `subject_id`,
 `ledger_revision`, `charged_units`, `remaining_units`, and `counts` with aggregate
@@ -253,8 +263,10 @@ caps in route references; those counters are projections, not an additional
 approval question. Create authorized extra fresh-review graph slots on demand.
 Record `attempt_id` and stable `finding_ids` in each new remediation-history row.
 
-**Standing policy grants.** An enabled ledger `auto_extension` block is recorded
-standing authority for the review lanes and units. At a finite boundary, record
+**Standing policy grants.** An enabled ledger `auto_extension` block funds only
+`policy`-kind grants for the review lanes and units, within its ceilings. The
+block and the `REVIEW_BUDGET_POLICY` setting are never authority for `standing`
+or `single_use` grants. At a finite boundary, record
 the `needs_authorization` checkpoint first; no verified progress or unsafe scope
 still stops with `progress_stop`, and the policy never bypasses the checkpoint.
 Then `extend` with `authorization_kind: "policy"` and
@@ -270,8 +282,10 @@ CLI-reported `auto_extension.evidence_digest`; other evidence leaves the grant
 ineligible. Ceilings are cumulative per lineage, base included, and count grants
 of every kind. Past a ceiling the CLI refuses the policy grant with
 `auto_extension_ceiling`, the checkpoint stays `needs_authorization`, and the
-router stops once with one finite proposal; recorded human or standing authority
-still works there as before. On a ledger without the block, or with the block
+router stops once with one finite proposal. Only independently recorded
+authority, a user decision or a standing authority recorded outside the policy
+block and the setting, may fund more there; the block, the setting and the
+ceiling refusal never count as that authority. On a ledger without the block, or with the block
 disabled, a policy-kind request is refused with `auto_extension_disabled`. Every
 other request on such a ledger behaves exactly as without this feature, so the
 default-invariance guarantee excludes only policy-kind requests.
