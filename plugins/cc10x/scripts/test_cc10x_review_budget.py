@@ -1033,6 +1033,8 @@ def test_fifth_code_review_requires_lane_credit_without_extra_units(tmp_path):
      'auto_extension_ref_is_reserved_for_policy_kind'),
     ('check.get("evidence_ref") != AUTO_EXTENSION_REF', 'True',
      'auto_extension_ref_is_reserved_for_policy_kind'),
+    ('(grant["authorization_kind"] == "policy" and _policy_evidence(ledger, check))', '_policy_evidence(ledger, check)',
+     'auto_extension_ref_is_reserved_for_policy_kind or auto_extension_ref_reservation_refuses_non_policy_kind'),
     ('return "auto_extension" in ledger["policy"]', 'return True',
      'auto_extension_ref_is_unreserved_without_policy_block'),
     ('if kind == "policy":\n        _check_policy_grant', 'if True:\n        _check_policy_grant',
@@ -1506,7 +1508,7 @@ def test_initialization_is_durable_and_does_not_write_workflow(tmp_path):
     assert (ledger["revision"], ledger["event_count"]) == (1, 0)
 
 
-def auto_extension_block(max_total_units: int = 48, code_review: int = 5, enabled: bool = True) -> AutoExtensionPolicy:
+def auto_extension_block(max_total_units: int = 47, code_review: int = 5, enabled: bool = True) -> AutoExtensionPolicy:
     return {"enabled": enabled, "max_total_units": max_total_units,
             "lane_ceilings": {"fresh": 3, "amendment": 5, "code_review": code_review, "remediation": 5}}
 
@@ -1544,6 +1546,12 @@ def ledger_events(client: Client) -> List[dict]:
     return json.loads(path.read_text())["events"]
 
 
+def code_review_limit(client: Client) -> int:
+    path = Path(client.call(dict(op="inspect"))["projection"]["ledger_path"])
+    limit: int = json.loads(path.read_text())["policy"]["code_review_limit"]
+    return limit
+
+
 def ledger_bytes(client: Client) -> bytes:
     return Path(client.call(dict(op="inspect"))["projection"]["ledger_path"]).read_bytes()
 
@@ -1551,7 +1559,7 @@ def ledger_bytes(client: Client) -> bytes:
 def test_auto_extension_grants_within_ceiling_after_progress_checkpoint(tmp_path: Path) -> None:
     block = auto_extension_block()
     client = policy_client(tmp_path, block)
-    for index in range(4):
+    for index in range(code_review_limit(client)):
         client.call(code_review(client, str(index)))
         client.call(valid_review(client, str(index)))
     assert client.call(code_review(client, "fifth"), 2)["reasons"] == ["lane_limit"]
@@ -1597,7 +1605,7 @@ def test_auto_extension_refuses_past_lane_ceiling(tmp_path: Path) -> None:
 def test_auto_extension_ref_is_reserved_for_policy_kind(tmp_path: Path) -> None:
     block = auto_extension_block()
     client = policy_client(tmp_path, block)
-    for index in range(4):
+    for index in range(code_review_limit(client)):
         client.call(code_review(client, str(index)))
     client.call(checkpoint(client))
     before = ledger_bytes(client)
@@ -1615,13 +1623,30 @@ def test_auto_extension_ref_is_reserved_for_policy_kind(tmp_path: Path) -> None:
     assert human["status"] == "allowed"
     forged = [dict(policy_checks("g", block)[0], evidence_digest=digest("other"))]
     assert client.call(code_review(client, "fifth", authorization_checks=forged), 2)["reasons"] == ["lane_limit"]
+    cited = client.call(code_review(client, "fifth", authorization_checks=policy_checks("g", block)), 2)
+    assert (cited["status"], cited["reasons"]) == ("blocked", ["lane_limit"])
     human_checks = [dict(grant_id="g", applicable=True, evidence_ref="decision-a", evidence_digest=digest("authority"))]
     assert client.call(code_review(client, "fifth", authorization_checks=human_checks))["dispatch"] == "new"
 
 
+@pytest.mark.parametrize("kind", ["standing", "single_use"])
+def test_auto_extension_ref_reservation_refuses_non_policy_kind_on_disabled_block(tmp_path: Path, kind: str) -> None:
+    block = auto_extension_block(enabled=False)
+    client = policy_client(tmp_path, block)
+    for index in range(code_review_limit(client)):
+        client.call(code_review(client, str(index)))
+    client.call(checkpoint(client))
+    scope = dict(subject_id="subject-a", lanes=["code_review"], scope_digest=digest("scope"))
+    human = grant("g", "c", authorization_kind=kind, authorization_scope=scope, additional_units=0,
+                  lane_increments={"code_review": 1})
+    assert client.call(human)["status"] == "allowed"
+    cited = client.call(code_review(client, "fifth", authorization_checks=policy_checks("g", block)), 2)
+    assert (cited["status"], cited["reasons"]) == ("blocked", ["lane_limit"])
+
+
 def test_auto_extension_ref_is_unreserved_without_policy_block(tmp_path: Path) -> None:
     client = Client(tmp_path)
-    for index in range(4):
+    for index in range(code_review_limit(client)):
         client.call(code_review(client, str(index)))
     client.call(checkpoint(client))
     scope = dict(subject_id="subject-a", lanes=["code_review"], scope_digest=digest("scope"))
@@ -1692,12 +1717,12 @@ def test_auto_extension_policy_schema_is_validated(tmp_path: Path, change: dict)
 
 
 def test_auto_extension_policy_is_immutable_on_retry_and_join(tmp_path: Path) -> None:
-    original = auto_extension_block(max_total_units=48)
+    original = auto_extension_block(max_total_units=47)
     client = policy_client(tmp_path / "first", original, project=False)
     retried = client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a",
                                policy={"auto_extension": auto_extension_block(max_total_units=43, code_review=7)}))
     assert retried["auto_extension"]["evidence_digest"] == digest(original)
-    assert retried["auto_extension"]["unit_headroom"] == 16
+    assert retried["auto_extension"]["unit_headroom"] == 15
     assert json.loads(Path(retried["projection"]["ledger_path"]).read_text())["policy"]["auto_extension"] == original
     source = client.workflow
     client.root = tmp_path / "second" / ".cc10x"
@@ -1712,7 +1737,7 @@ def test_auto_extension_policy_is_immutable_on_retry_and_join(tmp_path: Path) ->
 def test_auto_extension_reservation_requires_policy_evidence(tmp_path: Path) -> None:
     block = auto_extension_block()
     client = policy_client(tmp_path, block)
-    for index in range(4):
+    for index in range(code_review_limit(client)):
         client.call(code_review(client, str(index)))
     client.call(checkpoint(client))
     client.call(policy_grant("g", "c", lane_increments={"code_review": 1}))
@@ -1728,14 +1753,14 @@ def test_auto_extension_reports_headroom_and_evidence(tmp_path: Path) -> None:
     client = policy_client(tmp_path, block)
     inspected = client.call(dict(op="inspect"))
     assert inspected["auto_extension"] == {"evidence_ref": "policy.auto_extension", "evidence_digest": digest(block),
-                                           "unit_headroom": 16,
+                                           "unit_headroom": 15,
                                            "lane_headroom": {"fresh": 1, "amendment": 2, "code_review": 1, "remediation": 2}}
     assert "auto_extension" not in inspected["projection"]
     client.call(checkpoint(client))
     client.call(grant(additional_units=8, lane_increments={"remediation": 1}))
     inspected = client.call(dict(op="inspect"))
     assert (inspected["auto_extension"]["unit_headroom"], inspected["auto_extension"]["lane_headroom"]) == (
-        8, {"fresh": 1, "amendment": 2, "code_review": 1, "remediation": 1})
+        7, {"fresh": 1, "amendment": 2, "code_review": 1, "remediation": 1})
 
 
 def test_auto_extension_tampered_grant_is_accounting_conflict(tmp_path: Path) -> None:

@@ -389,7 +389,7 @@ def _eligible(ledger: dict, event: dict) -> list:
                 and check.get("evidence_ref") and check.get("evidence_digest")
                 and ((grant["authorization_kind"] != "policy"
                       and (check.get("evidence_ref") != AUTO_EXTENSION_REF or not _reserves_ref(ledger)))
-                     or _policy_evidence(ledger, check))):
+                     or (grant["authorization_kind"] == "policy" and _policy_evidence(ledger, check)))):
             eligible.append(grant)
     return eligible
 
