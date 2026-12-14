@@ -20,8 +20,8 @@ lineage, reserve through the CLI, persist its projection, then invoke only newly
 authorized work. Reconcile before continuing; finish invalid/lost work too.
 This applies to every route and child, including research and optional finishing
 reviews, without changing route authority or quality gates.
-On a budget block, try the ledger's standing policy grant, then self-recovery,
-before raising a user gate.
+On a budget block, record the `needs_authorization` checkpoint first, then try
+the ledger's standing policy grant, then self-recovery, before raising a user gate.
 
 ## 1. Intent Routing
 
@@ -109,7 +109,10 @@ Budget policy setting:
 
 - `REVIEW_BUDGET_POLICY: <single-line JSON object>` in `activeContext.md ## Session Settings` is passed verbatim as `init.policy` only when a new lineage is initialized; never on `join` or `init` retry recovery, where the CLI keeps the committed policy.
 - The setting is session-scoped: the writer removes it when that work ends. It affects only lineages initialized while it is present; an existing ledger keeps its own immutable copy.
-- An invalid value is a CLI `invalid` result: report it, and never drop the setting silently.
+- Whenever `init` or `join` returns `auto_extension`, record `standing policy applied (digest <auto_extension.evidence_digest>)` in `## Decisions` and report it in the first brief.
+- On `join` or resume of an existing lineage while the setting is present, the setting is not used: record and report `standing policy setting not used: lineage keeps its ledger policy (digest <auto_extension.evidence_digest>)`, with `none` when the result carries no `auto_extension`. Never apply or ignore it silently.
+- The setting and the ledger policy are never authority for `standing` or `single_use` grants (review-budget.md).
+- An invalid value (not a single-line JSON object, or an `init` refused with `invalid_policy`): ignore the setting for that lineage, initialize without the policy so the default caps apply, and report `policy setting invalid` in the brief; never drop it silently.
 
 ## 2a. Workflow Artifact And Hook Policy
 
@@ -591,7 +594,7 @@ The harness is a loop engine. These concepts govern how the loop runs:
 | **Checkpoint** | A point where the loop pauses for human input. Only on irreversible actions, real scope changes, or input only the user can provide. Checkpoints are NOT for narration or "want me to continue?" prompts. |
 | **Push right** | Defer checkpoints as far as possible — do maximal work before involving the human. The loop should never stop on a promise or plan when it could act. If the next step is reversible and follows from the original request, proceed without asking. |
 | **Brief** | The decision-ready summary the loop produces when pausing. Not raw output, not a diary — the one thing the human needs to decide next. Outcome first, supporting detail second. |
-| **Cycle** | One complete plan → build → verify → learn iteration. The circuit breaker pauses the loop for a human checkpoint before a 4th remediation cycle is created (single definition: `references/remediation-and-research.md`); cycles beyond 3 run only on explicit user go-ahead. Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused. |
+| **Cycle** | One complete plan → build → verify → learn iteration. The circuit breaker pauses the loop for a human checkpoint before a 4th remediation cycle is created (single definition: `references/remediation-and-research.md`); cycles beyond 3 run only on explicit user go-ahead. Standing-policy pointer: with recorded standing authority or an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused. |
 | **Convergence** | The loop's quality signal — when `quality.convergence_state` transitions from `needs_iteration` to `converged`, the loop is complete. Never declare convergence on prose alone. |
 
 **Autonomous mode:** When the user sets a goal that spans multiple iterations (e.g., `/goal` or explicit "do this end-to-end"), the loop runs without checkpointing for reversible actions. The user is not watching in real time and cannot answer questions mid-task. Before ending a turn, check the last paragraph — if it is a plan, analysis, question, list of next steps, or a promise about work not yet done, do that work now with tool calls. End the turn only when the task is complete or blocked on input only the user can provide.
@@ -729,7 +732,8 @@ The default execution model is per-phase subagent dispatch: every phase runs in 
 - Persist structured results into the workflow artifact, including `results.baseline` and the per-phase results the spawned agent would have written. The artifact remains the source of truth; do not rely on conversation narrative.
 - Compute the **clean-baseline diff** the same way: record the baseline before the build phase, and at verification diff the working tree against it so the verifier checks only this workflow's changes.
 - Run an **inline verification pass** in place of spawning `integration-verifier`: where the graph carries a reviewer and a hunter, the pass first performs a reviewer pass and a hunter pass (quote-the-line findings in `results.reviewer` and `results.hunter`); inline mode does not skip them. The router then applies the integration-verifier's checks (run the scenarios, capture `Expected`/`Actual` evidence per scenario, reconcile `SCENARIOS_TOTAL`/`PASSED`/`FAILED`, and honor the REVERT authority) and writes the same scenario-accounting into the artifact that §8 post-agent validation would parse. The point is to lose the subagent, not the verification — incomplete or contradictory evidence still sets `quality.convergence_state=needs_iteration` and stops on the remediation gate.
-- All §14 hard rules still bind: never report pass/fixed/complete without confirming the verification evidence, never pass the remediation circuit breaker (`### Circuit breaker` in `references/remediation-and-research.md`; inline mode appends `remediation_history` entries too) without a human checkpoint, fail closed on ambiguity or skipped work. Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
+- All §14 hard rules still bind: never report pass/fixed/complete without confirming the verification evidence, never pass the remediation circuit breaker (`### Circuit breaker` in `references/remediation-and-research.md`; inline mode appends `remediation_history` entries too) without a human checkpoint, fail closed on ambiguity or skipped work.
+  - Standing-policy pointer: with recorded standing authority or an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
 
 **The cost — be disciplined about it:** inline mode forfeits fresh-context isolation. The router now carries the build, review, and verify context in one session, so context can bleed across phases (the very pollution subagents prevent). Counter it: between phases, re-ground from the workflow artifact rather than from earlier turns; include only the current-phase objective and live evidence when reasoning about a phase; treat completed-phase narrative as stale. If the session context grows large enough to threaten this discipline, prefer returning to subagent dispatch over pushing further inline.
 
@@ -781,7 +785,7 @@ For DEBUG:
 - Never report a QA verdict of PASS while any scenario is BLOCKED, teardown leaked, or the report artifact is absent from disk. Blocked is never rounded up to PASS.
 - Never report a workflow outcome (pass, fixed, complete) to the user without first confirming the verification evidence that supports that claim. "I believe it works" is not evidence. [EASY TO MISS: "I ran the tests and they passed" without showing command output, exit codes, or scenario evidence is also not evidence. Require concrete proof artifacts, not agent assertions.]
 - Never let a remediation loop create a 4th cycle without a human checkpoint (the `>= 3` circuit breaker in `references/remediation-and-research.md` is the single definition).
-  - Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
+  - Standing-policy pointer: with recorded standing authority or an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
 - Only parallelize agents whose file-write surfaces do not overlap. Reviewer and hunter are read-only and safe to parallelize. Two write agents on overlapping files must be serialized. [EASY TO MISS: Each parallel agent must have a distinct phase value and unique task description. Identical prompts cause agents to duplicate work or silently clobber each other's output.]
 - Agents must never inherit raw conversation context. They receive only the structured scaffold from the dispatcher. Leaking conversation history into agent prompts causes scope pollution and non-reproducible behavior.
 - Do not rationalize a failing workflow as "close enough" or downgrade critical findings to avoid remediation. The router exists to enforce quality, not to please.
