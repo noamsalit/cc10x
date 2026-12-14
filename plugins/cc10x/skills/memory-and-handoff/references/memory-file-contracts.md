@@ -69,13 +69,13 @@ Do not anchor on:
 
 ## Session Settings
 # AUTO_PROCEED: false
-# REVIEW_BUDGET_POLICY: (absent)
+# REVIEW_BUDGET_POLICY: <single-line JSON object>
 
 ## Last Updated
 [timestamp]
 ```
 
-`REVIEW_BUDGET_POLICY` is session-scoped: the writer removes it when that work ends, and the router reads it only when a new budget lineage is initialized.
+`REVIEW_BUDGET_POLICY` is session-scoped: the writer removes it when that work ends, and the router reads it only when a new budget lineage is initialized. It is never authority for `standing` or `single_use` grants; the router records and reports `standing policy applied (digest …)`, or `standing policy setting not used` on a continued lineage, in the first brief.
 
 ### patterns.md
 

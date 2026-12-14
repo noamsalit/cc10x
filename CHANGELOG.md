@@ -11,9 +11,11 @@
   results on ledgers with an enabled block carry `auto_extension` evidence and
   headroom. Policy grants fund reservations only with the matching policy evidence.
 - Documented the standing policy grant, a self-recovery order for ledger refusals
-  (inspect, reconcile, init/join retry, one retry of the original request) and the
-  `REVIEW_BUDGET_POLICY` session setting. Each default budget-lane gate now points
-  at that checkpoint decision; the default gate sentences are unchanged.
+  (inspect, then reconcile when a projection mirror exists or an init/join retry
+  when none does, then one retry of the original request) and the
+  `REVIEW_BUDGET_POLICY` session setting. The policy and the setting are never
+  authority for standing or single-use grants. Each default budget-lane gate now
+  points at that checkpoint decision; the default gate sentences are unchanged.
 - **Classification:** `orchestration_sensitive`. Runtime, tests, router references
   and release metadata change together. Ledgers without the block behave as before,
   except that a policy-kind request is refused.
