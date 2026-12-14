@@ -34,6 +34,7 @@ Reserve the planner's inline envelope once; review gates never replenish it.
    - If pass 1 succeeds, the router prunes the unused `re-plan` and pass 2 branch explicitly (mark `deleted`; if the host task system does not support deletion, mark `completed` with the note `pruned — unused review branch`). Pruned tasks must never leave the memory task blocked — verify its blockers all resolve after pruning.
    - If pass 1 finds blocking issues, the router keeps the pre-created `re-plan` and pass 2 branch alive.
    - Maximum fresh-review passes: 2 — pass-2 findings escalate to the human; more passes polish a wrong plan.
+     - Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused. With an allowed policy grant, create the authorized extra fresh-review graph slots on demand (review-budget.md).
    - Planner remains the only plan writer.
    - The existing inline `plan-review-gate` inside planner remains the final fail-closed boundary on each planner pass.
 
