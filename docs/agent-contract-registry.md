@@ -1,6 +1,6 @@
 # CC10X Agent Contract Registry
 
-> **Status note:** Aligned to the `v12.11.0` product line (previous release v12.10.0); one row per agent in `plugins/cc10x/agents/` (15), and `harness_audit.py` fails when a row drifts from disk.
+> **Status note:** Aligned to the `v12.12.0` product line (previous release v12.11.0); one row per agent in `plugins/cc10x/agents/` (15), and `harness_audit.py` fails when a row drifts from disk.
 > **Purpose:** Quick contract map for maintainers. It summarizes what the agent prompts enforce; the prompts are the source of truth and this file adds no behavior.
 
 ## Return Format

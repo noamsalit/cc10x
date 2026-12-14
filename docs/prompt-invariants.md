@@ -5,7 +5,7 @@ Planner inline iteration metadata persists; fresh prompts omit prior findings an
 budget pressure. Amendment PASS cannot establish whole-plan closure. Existing
 seam and dispute contracts consume current producer-bound proof.
 
-> **Status note:** Aligned to the `v12.11.0` product line (previous release v12.10.0), against `plugins/cc10x/agents/` and `plugins/cc10x/skills/`. Release history lives in `CHANGELOG.md`. PINV-013 to PINV-019 register the seven agents added after the original set; the companion registry `router-invariants.md` is aligned to the same tree.
+> **Status note:** Aligned to the `v12.12.0` product line (previous release v12.11.0), against `plugins/cc10x/agents/` and `plugins/cc10x/skills/`. Release history lives in `CHANGELOG.md`. PINV-013 to PINV-019 register the seven agents added after the original set; the companion registry `router-invariants.md` is aligned to the same tree.
 
 ## Purpose
 

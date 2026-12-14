@@ -21,7 +21,7 @@
   Fail-closed gates &nbsp;·&nbsp; survives compaction &nbsp;·&nbsp; dispatch-by-reference &nbsp;·&nbsp; test honesty gates &nbsp;·&nbsp; anti-anchored review
 </p>
 
-**Current version:** 12.11.0
+**Current version:** 12.12.0
 
 Review work now uses a persistent, finite allowance shared across related workflows.
 See the [budget protocol](plugins/cc10x/skills/cc10x-router/references/review-budget.md)
@@ -858,10 +858,11 @@ If you need to understand or evolve the harness, start there after reading `cc10
 ## Version History
 
 <details>
-<summary><strong>Release history (v5.3 → v12.11.0)</strong></summary>
+<summary><strong>Release history (v5.3 → v12.12.0)</strong></summary>
 
 | Version | Highlights |
 | --------- | ------------ |
+| **v12.12.0** | Optional standing budget policy: ledger-recorded policy grants bounded by CLI-enforced ceilings, plus a documented self-recovery order before any user gate. |
 | **v12.11.0** | Persistent bounded review budgets, scoped finite grants, workflow continuity and proof-bound retries. |
 | **v12.10.0** | Remediation release: agent-common is now delivered to 13 agents, Python 3.9 floor with a preflight hook, rewritten git guard, router consistency fixes, docs reset. See the CHANGELOG entry. |
 | **v12.9.1** | Instruction-layer harmony: the install template in this README is byte-identical to the repo's own CLAUDE.md routing block. |
@@ -977,5 +978,5 @@ MIT License
 ---
 
 <p align="center">
-  <strong>cc10x v12.11.0</strong>
+  <strong>cc10x v12.12.0</strong>
 </p>

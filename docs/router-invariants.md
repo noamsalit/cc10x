@@ -5,8 +5,11 @@ The v12.11.0 budget contract is defined in
 dispatch reserves before invocation; continuations retain lineage spending;
 scoped grants cannot fund other lanes/subjects. CLI enforcement and replay share
 one reducer; hook budget diagnostics remain audit-only after writes.
+Since v12.12.0 an optional, immutable ledger standing policy can fund policy
+grants after a progress checkpoint, bounded by cumulative ceilings that only the
+CLI enforces.
 
-> **Status note:** Aligned to the `v12.11.0` product line (previous release v12.10.0), against `plugins/cc10x/skills/cc10x-router/SKILL.md`, `plugins/cc10x/skills/cc10x-router/references/*.md` and `plugins/cc10x/hooks/hooks.json`. Release history lives in `CHANGELOG.md`. Invariants for the QA route, ORIENT and the seam gate are registered below.
+> **Status note:** Aligned to the `v12.12.0` product line (previous release v12.11.0), against `plugins/cc10x/skills/cc10x-router/SKILL.md`, `plugins/cc10x/skills/cc10x-router/references/*.md` and `plugins/cc10x/hooks/hooks.json`. Release history lives in `CHANGELOG.md`. Invariants for the QA route, ORIENT and the seam gate are registered below.
 
 ## Purpose
 

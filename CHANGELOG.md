@@ -1,5 +1,25 @@
 # Changelog
 
+## [12.12.0] — Standing budget policy
+
+- Added an optional `auto_extension` block to the ledger policy, set only at
+  `init` and immutable afterwards. When enabled, `extend` accepts
+  `authorization_kind: "policy"` with `authorization_ref: "policy.auto_extension"`
+  after a progress checkpoint, within cumulative per-lineage ceilings on units and
+  on each review lane; base allowance and grants of every kind count toward them.
+  New blocked reasons `auto_extension_disabled` and `auto_extension_ceiling`;
+  results on ledgers with an enabled block carry `auto_extension` evidence and
+  headroom. Policy grants fund reservations only with the matching policy evidence.
+- Documented the standing policy grant, a self-recovery order for ledger refusals
+  (inspect, reconcile, init/join retry, one retry of the original request) and the
+  `REVIEW_BUDGET_POLICY` session setting. Each default budget-lane gate now points
+  at that checkpoint decision; the default gate sentences are unchanged.
+- **Classification:** `orchestration_sensitive`. Runtime, tests, router references
+  and release metadata change together. Ledgers without the block behave as before,
+  except that a policy-kind request is refused.
+- **Claim boundary:** ceilings are enforced by the local CLI and replay for
+  conforming router calls; deciding progress and when to ask remains parent-owned.
+
 ## [12.11.0] — Bounded review budgets
 
 - Added a local reservation ledger and CLI for shared lineage accounting, scoped
