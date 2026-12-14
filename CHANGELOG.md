@@ -12,8 +12,9 @@
   headroom. Policy grants fund reservations only with the matching policy evidence.
 - Documented the standing policy grant, a self-recovery order for ledger refusals
   (inspect, then reconcile when a projection mirror exists or an init/join retry
-  when none does, then one retry of the original request) and the
-  `REVIEW_BUDGET_POLICY` session setting. The policy and the setting are never
+  when none does, then one retry of the original request; a blocked result's
+  projection is diagnostic only) and the `REVIEW_BUDGET_POLICY` session setting,
+  which holds only the `auto_extension` block. The policy and the setting are never
   authority for standing or single-use grants. Each default budget-lane gate now
   points at that checkpoint decision; the default gate sentences are unchanged.
 - **Classification:** `orchestration_sensitive`. Runtime, tests, router references
