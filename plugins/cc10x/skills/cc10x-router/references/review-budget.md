@@ -32,6 +32,22 @@ retain lineage, subject and source ledger. A genuinely different subject needs
 recorded scope rationale and still shares lineage units. Preserve QA `source_wf`;
 budget membership separately uses `source_workflow_uuid`.
 
+**Self-recovery.** On a ledger refusal (`accounting_conflict`,
+`migration_required`, `projection_stale` or a failed ledger write), recover
+before raising a user gate, in this order:
+
+1. `inspect` the ledger and record its exact reasons.
+2. `reconcile`, then copy the returned projection into the workflow artifact.
+3. Retry `init` with the original `lineage_id` and `subject_id` in the original
+   state root, or retry `join` with the original source workflow for an
+   interrupted cross-root join; import unledgered history through `migration`
+   only with corroborated evidence. Copy each returned projection.
+4. Retry the original request once with the same IDs.
+5. If it still fails, record the exact reason, continue only work that needs no
+   new reservation, and stop once.
+
+Recovery never lowers `charged_units`, removes events or resets a lineage.
+
 ## CLI and storage
 
 ```sh
@@ -50,6 +66,20 @@ Exit 0 means allowed/consistent; 2 means blocked; 3 means invalid schema/I/O.
 Output contains `status`, `reasons`, `projection`, `ledger_revision`.
 Reservation output also includes request-specific `eligible_units`, its persisted
 `reservation`, and `dispatch: new|resume`; `resume` never authorizes another copy.
+
+`init.policy` may add an optional standing policy block,
+`auto_extension={enabled,max_total_units,lane_ceilings:{fresh,amendment,code_review,remediation}}`.
+Keys are exact, `enabled` is boolean, `max_total_units` is an integer no lower
+than the base units, and each lane ceiling is an integer no lower than that
+lane's base limit; anything else is `invalid_policy` and writes no ledger. The
+block is part of the immutable policy: an `init` retry or `join` returns the
+committed ledger and ignores a requested block. Only when the ledger holds an
+enabled block, every result that carries a `projection` also carries
+`auto_extension={evidence_ref,evidence_digest,unit_headroom,lane_headroom}`,
+never inside the v1 projection mirror. A missing `auto_extension` key means the
+policy is not in force for this ledger. Compare `auto_extension.evidence_digest`
+against the digest of the expected policy block before concluding a ceiling is
+reached.
 
 The v1 projection carries `version`, `lineage_id`, `ledger_path`, `subject_id`,
 `ledger_revision`, `charged_units`, `remaining_units`, and `counts` with aggregate
@@ -223,6 +253,29 @@ caps in route references; those counters are projections, not an additional
 approval question. Create authorized extra fresh-review graph slots on demand.
 Record `attempt_id` and stable `finding_ids` in each new remediation-history row.
 
+**Standing policy grants.** An enabled ledger `auto_extension` block is recorded
+standing authority for the review lanes and units. At a finite boundary, record
+the `needs_authorization` checkpoint first; no verified progress or unsafe scope
+still stops with `progress_stop`, and the policy never bypasses the checkpoint.
+Then `extend` with `authorization_kind: "policy"` and
+`authorization_ref: "policy.auto_extension"`, within the default maximum per
+grant; policy grants may reuse one `authorization_id`, like standing grants.
+Request units only when the block reason is `insufficient_eligible_units`, and a
+lane slot only when it is `lane_limit`: a grant adds at most one lane slot, and
+only for the lane that blocked. Units are checked before lane slots, so one
+reservation can need a units grant and then a lane grant; grant them separately,
+each with its own checkpoint. Reserve with an `authorization_checks` row whose
+`evidence_ref` is `policy.auto_extension` and whose `evidence_digest` is the
+CLI-reported `auto_extension.evidence_digest`; other evidence leaves the grant
+ineligible. Ceilings are cumulative per lineage, base included, and count grants
+of every kind. Past a ceiling the CLI refuses the policy grant with
+`auto_extension_ceiling`, the checkpoint stays `needs_authorization`, and the
+router stops once with one finite proposal; recorded human or standing authority
+still works there as before. On a ledger without the block, or with the block
+disabled, a policy-kind request is refused with `auto_extension_disabled`. Every
+other request on such a ledger behaves exactly as without this feature, so the
+default-invariance guarantee excludes only policy-kind requests.
+
 Units remain separate sources: base first, then eligible grants by sequence.
 Eligibility requires exact subject/scope/lane plus current affirmative
 `authorization_checks` with evidence ref/digest. Apply the same checks to lane
@@ -252,3 +305,6 @@ semantic graph authority, current evidence relevance, external authorization and
 actual invocation. Local POSIX locking is not distributed scheduling. Coordinated
 erasure of all evidence cannot be detected; arbitrary harness calls cannot be
 intercepted. This bounds conforming-router invocation volume, not provider cost.
+Standing policy ceilings are enforced only by the CLI, at grant time and on
+replay; router prose names the behaviour and the refusal reasons, never the
+ceiling values, which live in the ledger's immutable policy.
