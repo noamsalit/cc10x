@@ -48,7 +48,7 @@ dispatch. They never replenish a lineage or supersede its scoped grant decision.
 - Count the entries in the workflow artifact's `remediation_history`. That count is authoritative without Task tools: each remediation round appends exactly one entry in BOTH modes, with or without Task tools.
 - Only when Task tools exist, cross-check it against the number of tasks whose descriptions contain both `wf:{workflow_uuid}` and `kind:remfix`; on a mismatch, report it to the user and use the LARGER of the two counts (a missed append or a missed REM-FIX task must never lower the count).
 - If count >= 3, ask the user how to proceed BEFORE creating a 4th remediation cycle.
-- Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
+- Standing-policy pointer: with recorded standing authority or an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
 - This is the only point where the limit is evaluated; every other mention of the breaker points here. One review pass is one cycle (see Fix-wave consolidation).
 
 **Remediation history (MANDATORY — do not skip):** each remediation round appends exactly one entry to the workflow artifact's `remediation_history` array, `{ts, phase, reason, cycle_number}`, where `cycle_number` is this workflow's running remediation count (starting at 1): immediately after creating the `kind:remfix` task when Task tools exist, and when the router records the REM-FIX step in artifact-only mode or inline mode (no task exists then). In the same step, append a `remediation_created` event with `details.phase_id` (the `phase_cursor` value) to the events log; it is the boundary the artifact-only resume rule reads (`SKILL.md` §4). The circuit breaker above is a router rule, and the router is the only counter. The breaker count reads `remediation_history` and artifact-only resume reads the `remediation_created` event, so skipping either append breaks one of them; without Task tools there are no REM-FIX tasks to cross-check, so a missed append lowers the count.
@@ -179,7 +179,7 @@ The order of the first two is load-bearing, not stylistic: incrementing `plan_re
 
 Reaching the fresh-review cap is a stopping point, not closure. `revised_after_review` is the status after any amendment, and `passed` is unreachable while `plan_revision` and `last_reviewed_revision` differ.
 
-Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
+Standing-policy pointer: with recorded standing authority or an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
 
 `revised_after_review` is terminal. An amendment-lane pass does not lift it. Such a lane is diff-scoped, so setting `last_reviewed_revision = plan_revision` on its verdict would claim revision *N* was reviewed when only its diff was. What a lane changes is the *evidence available about* the amendment, persisted to `results.planning_reviewer.amendment_verification`; the status is unchanged.
 
@@ -191,7 +191,7 @@ When plan-gap-reviewer returns from phase:plan-review-amendment:
 - Persist the verdict to `results.planning_reviewer.amendment_verification` as `{verdict, blocking_findings_count, plan_revision, ts}`. No new top-level artifact key — `results.planning_reviewer` already exists and is already written by both fresh passes.
 - The planner reads that key to fill the `{verified | not run}` slot in the plan header's required sentence.
 - On `FINDINGS`, the same three non-writes apply and the findings are recorded under the same key. Do **not** auto-create a `re-plan` task: the fresh-review cap may already be spent, and the router owns that decision.
-  - Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
+  - Standing-policy pointer: with recorded standing authority or an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused.
 - **Why this transition writes no status.** An amendment lane that could write a terminal status would be the forbidden closure claim wearing a verification badge. What the lane buys is one honest word in the plan header's sentence, and that is the entire deliverable.
 
 When `plan-gap-reviewer` pass 2 returns `FINDINGS`:
@@ -205,7 +205,7 @@ When `plan-gap-reviewer` pass 2 returns `FINDINGS`:
   - set `pending_gate=clarification`
   - ask the user for a decision on the unresolved plan contradiction
   - do not create more fresh-review or re-plan tasks
-- Standing-policy pointer: with recorded standing authority, including an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused. With an allowed policy grant, reserve the extra fresh review and re-plan under it instead of stopping.
+- Standing-policy pointer: with recorded standing authority or an enabled ledger standing policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), and the stop or user question stated here applies only when that decision is refused. With an allowed policy grant, reserve the extra fresh review and re-plan under it instead of stopping, but only when no pass-2 finding needs a user decision: a finding that needs one is recorded with `scope_change: product` or `scope_change: architecture`, no policy grant funds it, and the stop and the user question above still apply.
 
 ### Investigator continuation
 
