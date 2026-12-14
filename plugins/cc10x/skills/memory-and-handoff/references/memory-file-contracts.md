@@ -69,10 +69,13 @@ Do not anchor on:
 
 ## Session Settings
 # AUTO_PROCEED: false
+# REVIEW_BUDGET_POLICY: (absent)
 
 ## Last Updated
 [timestamp]
 ```
+
+`REVIEW_BUDGET_POLICY` is session-scoped: the writer removes it when that work ends, and the router reads it only when a new budget lineage is initialized.
 
 ### patterns.md
 
