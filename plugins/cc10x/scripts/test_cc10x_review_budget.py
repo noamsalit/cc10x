@@ -2017,7 +2017,7 @@ def test_router_policy_is_never_standing_authority_and_recovers_conditionally() 
                    NOT_STANDING_AUTHORITY,
                    "Only independently recorded authority",
                    "The router never computes this digest",
-                   "never retry with another digest"):
+                   "Never retry with another digest"):
         assert needle in budget, needle
     for absent in ("still works there as before", "block is recorded standing authority",
                    "against the digest of the expected policy block", "including an enabled ledger standing policy"):

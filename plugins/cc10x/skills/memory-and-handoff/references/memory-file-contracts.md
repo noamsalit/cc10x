@@ -75,7 +75,7 @@ Do not anchor on:
 [timestamp]
 ```
 
-`REVIEW_BUDGET_POLICY` is session-scoped: the writer removes it when that work ends, and the router reads it only when a new budget lineage is initialized. It is never authority for `standing` or `single_use` grants; the router records and reports `standing policy applied (digest …)`, or `standing policy setting not used` on a continued lineage, in the first brief.
+`REVIEW_BUDGET_POLICY` is session-scoped: the writer removes it when that work ends, and the router applies it only when a new budget lineage is initialized; on `join` or resume it only reports the setting as not used. It is never authority for `standing` or `single_use` grants; the router records and reports `standing policy applied (digest …)`, or `standing policy setting not used` on a continued lineage, in the first brief.
 
 ### patterns.md
 
