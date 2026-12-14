@@ -387,7 +387,8 @@ def _eligible(ledger: dict, event: dict) -> list:
         if (scope["subject_id"] == event["subject_id"] and scope["scope_digest"] == event["scope_digest"]
                 and event["lane"] in scope["lanes"] and check.get("applicable") is True
                 and check.get("evidence_ref") and check.get("evidence_digest")
-                and (grant["authorization_kind"] != "policy" or _policy_evidence(ledger, check))):
+                and ((grant["authorization_kind"] != "policy" and check.get("evidence_ref") != AUTO_EXTENSION_REF)
+                     or _policy_evidence(ledger, check))):
             eligible.append(grant)
     return eligible
 
@@ -869,15 +870,17 @@ def _extend(ledger: dict, event: dict) -> None:
         raise BudgetError("stale_checkpoint", "blocked")
     checkpoint = checkpoints[0]
     scope = event["authorization_scope"]
+    kind = event["authorization_kind"]
+    if kind == "policy" and event["authorization_ref"] != AUTO_EXTENSION_REF:
+        raise BudgetError("invalid_authorization")
+    if kind != "policy" and event["authorization_ref"] == AUTO_EXTENSION_REF:
+        raise BudgetError("invalid_authorization")
     if (checkpoint["action"] != "needs_authorization" or checkpoint["progress"] == "none" or
             checkpoint["scope_change"] not in ("none", "implementation", "test_allocation") or
             scope["subject_id"] != event["subject_id"] or checkpoint["subject_id"] != event["subject_id"] or
             scope["scope_digest"] != checkpoint["scope_digest"] or not event["authorization_ref"]):
         raise BudgetError("ineligible_authorization", "blocked")
-    kind = event["authorization_kind"]
     if kind not in ("single_use", "standing", "policy"):
-        raise BudgetError("invalid_authorization")
-    if kind == "policy" and event["authorization_ref"] != AUTO_EXTENSION_REF:
         raise BudgetError("invalid_authorization")
     for prior in grants:
         if prior["authorization_id"] == event["authorization_id"] and (prior["authorization_kind"] != kind or kind == "single_use"):

@@ -1029,6 +1029,13 @@ def test_fifth_code_review_requires_lane_credit_without_extra_units(tmp_path):
      'auto_extension_refuses_past_lane_ceiling'),
     ('if block is None or not block["enabled"]:', 'if block is None:',
      'auto_extension_absent_or_disabled_keeps_defaults'),
+    ('if kind != "policy" and event["authorization_ref"] == AUTO_EXTENSION_REF:', 'if False:',
+     'auto_extension_ref_is_reserved_for_policy_kind'),
+    ('check.get("evidence_ref") != AUTO_EXTENSION_REF', 'True',
+     'auto_extension_ref_is_reserved_for_policy_kind'),
+    ('sum(g["lane_increments"].get(lane, 0) for g in grants)',
+     'sum(g["lane_increments"].get(lane, 0) for g in grants if g["authorization_kind"] == "policy")',
+     'auto_extension_refuses_past_lane_ceiling'),
 ])
 def test_negative_controls_falsify_distinct_budget_claims(tmp_path, needle, replacement, scenario):
     source = SCRIPT.read_text()
@@ -1559,22 +1566,48 @@ def test_auto_extension_grants_within_ceiling_after_progress_checkpoint(tmp_path
 
 
 def test_auto_extension_refuses_past_lane_ceiling(tmp_path: Path) -> None:
-    client = policy_client(tmp_path, auto_extension_block(code_review=5))
+    client = policy_client(tmp_path, auto_extension_block(code_review=7))
     client.call(checkpoint(client))
     client.call(policy_grant("g", "c", lane_increments={"code_review": 1}))
     client.call(checkpoint(client, "c2"))
-    before = ledger_bytes(client)
-    refused = client.call(policy_grant("g2", "c2", lane_increments={"code_review": 1}), 2)
-    assert (refused["status"], refused["reasons"]) == ("blocked", ["auto_extension_ceiling"])
-    assert ledger_bytes(client) == before
+    assert client.call(policy_grant("g2", "c2", lane_increments={"code_review": 1}))["status"] == "allowed"
+    client.call(checkpoint(client, "c3"))
     scope = dict(subject_id="subject-a", lanes=["code_review"], scope_digest=digest("scope"))
-    mixed = grant("g3", "c2", authorization_id="standing-policy", authorization_scope=scope,
+    mixed = grant("g3", "c3", authorization_id="standing-policy", authorization_scope=scope,
                   additional_units=0, lane_increments={"code_review": 1})
     assert client.call(mixed, 2)["reasons"] == ["authorization_consumed"]
-    human = client.call(grant("g3", "c2", authorization_scope=scope, additional_units=0, lane_increments={"code_review": 1}))
+    human = client.call(grant("g3", "c3", authorization_scope=scope, additional_units=0, lane_increments={"code_review": 1}))
     assert human["status"] == "allowed"
-    client.call(checkpoint(client, "c3"))
-    assert client.call(policy_grant("g4", "c3", lane_increments={"code_review": 1}), 2)["reasons"] == ["auto_extension_ceiling"]
+    client.call(checkpoint(client, "c4"))
+    before = ledger_bytes(client)
+    refused = client.call(policy_grant("g4", "c4", lane_increments={"code_review": 1}), 2)
+    assert (refused["status"], refused["reasons"]) == ("blocked", ["auto_extension_ceiling"])
+    assert ledger_bytes(client) == before
+
+
+def test_auto_extension_ref_is_reserved_for_policy_kind(tmp_path: Path) -> None:
+    block = auto_extension_block()
+    client = policy_client(tmp_path, block)
+    for index in range(4):
+        client.call(code_review(client, str(index)))
+    client.call(checkpoint(client))
+    before = ledger_bytes(client)
+    scope = dict(subject_id="subject-a", lanes=["code_review"], scope_digest=digest("scope"))
+    for kind in ("standing", "single_use"):
+        borrowed = grant("g", "c", authorization_kind=kind, authorization_ref="policy.auto_extension",
+                         authorization_scope=scope, additional_units=0, lane_increments={"code_review": 1})
+        refused = client.call(borrowed, 3)
+        assert (refused["status"], refused["reasons"]) == ("invalid", ["invalid_authorization"])
+        assert ledger_bytes(client) == before
+    empty_ref = dict(policy_grant("g", "c", lane_increments={"code_review": 1}), authorization_ref="")
+    assert client.call(empty_ref, 3)["reasons"] == ["invalid_authorization"]
+    assert ledger_bytes(client) == before
+    human = client.call(grant("g", "c", authorization_scope=scope, additional_units=0, lane_increments={"code_review": 1}))
+    assert human["status"] == "allowed"
+    forged = [dict(policy_checks("g", block)[0], evidence_digest=digest("other"))]
+    assert client.call(code_review(client, "fifth", authorization_checks=forged), 2)["reasons"] == ["lane_limit"]
+    human_checks = [dict(grant_id="g", applicable=True, evidence_ref="decision-a", evidence_digest=digest("authority"))]
+    assert client.call(code_review(client, "fifth", authorization_checks=human_checks))["dispatch"] == "new"
 
 
 def test_auto_extension_refuses_past_unit_ceiling(tmp_path: Path) -> None:
