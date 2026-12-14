@@ -107,13 +107,14 @@ Trust rule:
 
 Budget policy setting:
 
-- `REVIEW_BUDGET_POLICY: <single-line JSON object>` in `activeContext.md ## Session Settings` is passed verbatim as `init.policy` only when a new lineage is initialized; never on `join` or `init` retry recovery, where the CLI keeps the committed policy.
+- `REVIEW_BUDGET_POLICY: <single-line JSON object>` in `activeContext.md ## Session Settings` is passed verbatim as `init.policy` only when a new lineage is initialized, and a self-recovery `init` retry repeats the original request's `init.policy`; never on `join`. Where a ledger already exists, the CLI keeps the committed policy.
 - The value must be a single-line JSON object whose only top-level key is `auto_extension`; the router checks this before `init`, and any other top-level key makes the setting invalid.
 - The setting is session-scoped: the writer removes it when that work ends. It affects only lineages initialized while it is present; an existing ledger keeps its own immutable copy.
-- After every `init` that passed the setting, record `standing policy applied (digest <auto_extension.evidence_digest>)` in `## Decisions` and report it in the first brief, with `none` when the result carries no `auto_extension`. A `join` without the setting that returns `auto_extension` records and reports the same line.
-- On `join` or resume of an existing lineage while the setting is present, the setting is not used: record and report `standing policy setting not used: lineage keeps its ledger policy (digest <auto_extension.evidence_digest>)`, with `none` when the result carries no `auto_extension`. Never apply or ignore it silently.
+- The setting is invalid only when that pre-init check fails or `init` returns `invalid_policy`. Then ignore the setting for that lineage, initialize without the policy so the default caps apply, and report `policy setting invalid` in the brief; never drop it silently.
+- Every other refusal of an `init` that passed the setting, such as `fresh_pass_required`, `migration_required`, `lock_contention` or `invalid_counter`, keeps the setting: recover in the review-budget.md self-recovery order, and copy the projection of a `fresh_pass_required`-only result as that file allows.
+- When an allowed `init` or `join` result, or a copied `fresh_pass_required`-only result, carries an enabled `auto_extension` block, record `standing policy applied (digest <auto_extension.evidence_digest>)` in `## Decisions` and report it in the first brief. When it carries no `auto_extension` (the CLI omits it for an absent or disabled block), record and report `standing policy: none in force`. For one result, these two reports and `policy setting invalid` are mutually exclusive, and the `init` that follows an invalid setting reports only `policy setting invalid`.
+- On `join` or resume of an existing lineage while the setting is present, the setting is not used: record and report `standing policy setting not used: lineage keeps its ledger policy (digest <auto_extension.evidence_digest>)`, with `none` when the result carries no `auto_extension`, in addition to any report above. Never apply or ignore it silently.
 - The setting and the ledger policy are never authority for `standing` or `single_use` grants (review-budget.md).
-- An invalid value (not a single-line JSON object, a top-level key other than `auto_extension`, or any refusal of an `init` that passed the setting, such as `invalid_policy`, `invalid_counter` or another `invalid` or `blocked` reason): ignore the setting for that lineage, initialize without the policy so the default caps apply, and report `policy setting invalid` in the brief; never drop it silently.
 
 ## 2a. Workflow Artifact And Hook Policy
 

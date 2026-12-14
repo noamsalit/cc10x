@@ -1808,69 +1808,131 @@ PASS2_CARVE_OUT = ("This holds only when no pass-2 finding needs a user decision
 CIRCUIT_BREAKER_SITE = ("Here it applies only to the remediation circuit-breaker checkpoint; the evidence and "
                         "fail-closed rules above take no policy grant.")
 
+SETTING_INVALID_BULLET = (
+    "- The setting is invalid only when that pre-init check fails or `init` returns `invalid_policy`. Then ignore "
+    "the setting for that lineage, initialize without the policy so the default caps apply, and report "
+    "`policy setting invalid` in the brief; never drop it silently.")
+
+SETTING_KEPT_BULLET = (
+    "- Every other refusal of an `init` that passed the setting, such as `fresh_pass_required`, "
+    "`migration_required`, `lock_contention` or `invalid_counter`, keeps the setting: recover in the "
+    "review-budget.md self-recovery order, and copy the projection of a `fresh_pass_required`-only result as "
+    "that file allows.")
+
+SETTING_REPORT_BULLET = (
+    "- When an allowed `init` or `join` result, or a copied `fresh_pass_required`-only result, carries an enabled "
+    "`auto_extension` block, record `standing policy applied (digest <auto_extension.evidence_digest>)` in "
+    "`## Decisions` and report it in the first brief. When it carries no `auto_extension` (the CLI omits it for an "
+    "absent or disabled block), record and report `standing policy: none in force`. For one result, these two "
+    "reports and `policy setting invalid` are mutually exclusive, and the `init` that follows an invalid setting "
+    "reports only `policy setting invalid`.")
+
+SETTING_BLOCK = " ".join([
+    "Budget policy setting:",
+    "- `REVIEW_BUDGET_POLICY: <single-line JSON object>` in `activeContext.md ## Session Settings` is passed "
+    "verbatim as `init.policy` only when a new lineage is initialized, and a self-recovery `init` retry repeats "
+    "the original request's `init.policy`; never on `join`. Where a ledger already exists, the CLI keeps the "
+    "committed policy.",
+    "- The value must be a single-line JSON object whose only top-level key is `auto_extension`; the router "
+    "checks this before `init`, and any other top-level key makes the setting invalid.",
+    "- The setting is session-scoped: the writer removes it when that work ends. It affects only lineages "
+    "initialized while it is present; an existing ledger keeps its own immutable copy.",
+    SETTING_INVALID_BULLET,
+    SETTING_KEPT_BULLET,
+    SETTING_REPORT_BULLET,
+    "- On `join` or resume of an existing lineage while the setting is present, the setting is not used: record "
+    "and report `standing policy setting not used: lineage keeps its ledger policy "
+    "(digest <auto_extension.evidence_digest>)`, with `none` when the result carries no `auto_extension`, in "
+    "addition to any report above. Never apply or ignore it silently.",
+    "- The setting and the ledger policy are never authority for `standing` or `single_use` grants "
+    "(review-budget.md).",
+])
+
+BUDGET_FILE_ENDING = (
+    "intercepted. This bounds conforming-router invocation volume, not provider cost. Standing policy ceilings are "
+    "enforced only by the CLI, at grant time and on replay; router prose names the behaviour and the refusal "
+    "reasons, never the ceiling values, which live in the ledger's immutable policy.")
+
+CHANGELOG_RECOVERY_CLAUSE = (
+    "- Documented the standing policy grant, a self-recovery order for ledger refusals (inspect, then reconcile "
+    "when a projection mirror exists or an init/join retry when none does, then one retry of the original "
+    "request; a blocked result's projection is diagnostic only, except a `fresh_pass_required`-only result) and "
+    "the `REVIEW_BUDGET_POLICY` session setting,")
+
 PINNED_CLAUSES = {
     "skills/cc10x-router/references/review-budget.md": [
-        "2. `reconcile` when the workflow artifact already holds a projection mirror. When `reconcile` returns "
-        "`allowed`, or `blocked` with only `fresh_pass_required`, copy the returned projection into the artifact, "
-        "then skip to step 4. Any other blocked `reconcile` goes to step 5 without a retry. `init` refuses such a "
+        "budget membership separately uses `source_workflow_uuid`. **Self-recovery.** On a ledger refusal "
+        "(`accounting_conflict`, `migration_required`, `projection_stale` or a failed ledger write), recover before "
+        "raising a user gate, in this order: 1. `inspect` the ledger and record its exact reasons. 2. `reconcile` "
+        "when the workflow artifact already holds a projection mirror. When `reconcile` returns `allowed`, or "
+        "`blocked` with only `fresh_pass_required`, copy the returned projection into the artifact, then skip to "
+        "step 4. Any other blocked or invalid `reconcile` goes to step 5 without a retry. `init` refuses such a "
         "workflow with `already_initialized`, and `join` either repeats the committed membership or refuses with "
-        "`membership_mismatch`, so neither is the recovery there. 3.",
-        "An `init` that passed the policy setting and was refused is not a recovery case: self-recovery never "
-        "retries it without its policy block (SKILL.md \"Budget policy setting\" owns that outcome). 4.",
-        "4. Retry the original request once with the original `lineage_id`, `subject_id` and request IDs. 5.",
-        "5. If it still fails, or a step above sends recovery here, record the exact reason, continue only work "
-        "that needs no new reservation, report it, and stop once; never retry it. Copy",
-        "Copy a `projection` into the artifact only from an `allowed` result, or from a `blocked` result whose only "
-        "reason is `fresh_pass_required` (the imported-opening case under \"CLI and storage\"). A blocked `inspect` "
-        "result only supplies the reasons for step 1. Any other blocked `reconcile`, `init` or `join` result still "
-        "carries a projection, but it is diagnostic only: never copy it; go to step 5 and never retry. A result "
-        "without a projection leaves the mirror unchanged. Recovery never lowers `charged_units`, removes events or "
-        "resets a lineage. ## CLI and storage",
-        "The router never computes this digest: it copies `auto_extension.evidence_digest` from the latest CLI "
-        "result into the reservation's evidence row, and the CLI compares it with the ledger's policy. A mismatched "
-        "digest leaves the grant ineligible, and the CLI reports the reservation only as blocked by "
-        "`insufficient_eligible_units` or `lane_limit`, never by a digest reason; the digest check under \"Standing "
-        "policy grants\" catches it. Never retry with another digest. The v1",
-        "The block and the `REVIEW_BUDGET_POLICY` setting are never authority for `standing` or `single_use` grants. "
-        "At a finite boundary, record the `needs_authorization` checkpoint first; no verified progress or unsafe "
-        "scope still stops with `progress_stop`, and the policy never bypasses the checkpoint. Then `extend` with "
-        "`authorization_kind: \"policy\"` and `authorization_ref: \"policy.auto_extension\"`, within the default "
-        "maximum per grant; policy grants may reuse one `authorization_id`, like standing grants. Before requesting "
-        "a policy grant after a blocked reservation that carried a `policy.auto_extension` evidence row, compare that "
-        "row's `evidence_digest` with the latest CLI `auto_extension.evidence_digest`; on a mismatch, stop and report "
-        "it and request no new grant. Request units only when the block reason is `insufficient_eligible_units`, and "
-        "a lane slot only when it is `lane_limit`: a grant adds at most one lane slot, and only for the lane that "
-        "blocked.",
-        "Past a ceiling the CLI refuses the policy grant with `auto_extension_ceiling`, the checkpoint stays "
-        "`needs_authorization`, and the router stops once with one finite proposal. Only independently recorded "
-        "authority, a user decision or a standing authority recorded outside the policy block and the setting, may "
-        "fund more there; the block, the setting and the ceiling refusal never count as that authority. On a ledger",
+        "`membership_mismatch`, so neither is the recovery there. 3. Retry `init`, `join` or migration only when "
+        "the workflow artifact holds no projection mirror: retry `init` with the original `lineage_id` and "
+        "`subject_id` in the original state root, or retry `join` with the original source workflow for an "
+        "interrupted cross-root join; import unledgered history through `migration` only with corroborated "
+        "evidence. An `init` refused with `invalid_policy` is not a recovery case (SKILL.md \"Budget policy "
+        "setting\" owns that outcome). Any other refusal of an `init` that passed the policy setting follows this "
+        "order with the setting kept: a retry repeats the original `init.policy`, and self-recovery never retries "
+        "it without its policy block. 4. Retry the original request once with the original `lineage_id`, "
+        "`subject_id` and request IDs. 5. If it still fails, or a step above sends recovery here, record the exact "
+        "reason, continue only work that needs no new reservation, report it, and stop once; never retry it. Copy "
+        "a `projection` into the artifact only from an `allowed` result, or from a `blocked` result whose only "
+        "reason is `fresh_pass_required` (the imported-opening case under \"CLI and storage\"). A blocked "
+        "`inspect` result only supplies the reasons for step 1. Any other blocked `reconcile`, `init` or `join` "
+        "result that carries a projection is diagnostic only: never copy it; go to step 5 and never retry. A "
+        "result without a projection leaves the mirror unchanged. Recovery never lowers `charged_units`, removes "
+        "events or resets a lineage. ## CLI and storage",
+        "`resume` never authorizes another copy. `init.policy` may add an optional standing policy block, "
+        "`auto_extension={enabled,max_total_units,lane_ceilings:{fresh,amendment,code_review,remediation}}`. Keys "
+        "are exact, `enabled` is boolean, `max_total_units` is an integer no lower than the base units, and each "
+        "lane ceiling is an integer no lower than that lane's base limit; anything else is `invalid_policy` and "
+        "writes no ledger. The block is part of the immutable policy: an `init` retry or `join` returns the "
+        "committed ledger and ignores a requested block. Only when the ledger holds an enabled block, every result "
+        "that carries a `projection` also carries "
+        "`auto_extension={evidence_ref,evidence_digest,unit_headroom,lane_headroom}`, never inside the v1 "
+        "projection mirror. A missing `auto_extension` key means the policy is not in force for this ledger. The "
+        "router never computes this digest: it copies `auto_extension.evidence_digest` from the latest CLI result "
+        "into the reservation's evidence row, and the CLI compares it with the ledger's policy. A mismatched digest "
+        "leaves the grant ineligible, and the CLI reports the reservation only as blocked by "
+        "`insufficient_eligible_units` or `lane_limit`, never by a digest reason; the digest check under "
+        "\"Standing policy grants\" catches it. Never retry with another digest. The v1 projection carries",
+        "Record `attempt_id` and stable `finding_ids` in each new remediation-history row. **Standing policy "
+        "grants.** An enabled ledger `auto_extension` block funds only `policy`-kind grants for the review lanes "
+        "and units, within its ceilings. The block and the `REVIEW_BUDGET_POLICY` setting are never authority for "
+        "`standing` or `single_use` grants. At a finite boundary, record the `needs_authorization` checkpoint "
+        "first; no verified progress or unsafe scope still stops with `progress_stop`, and the policy never "
+        "bypasses the checkpoint. Then `extend` with `authorization_kind: \"policy\"` and `authorization_ref: "
+        "\"policy.auto_extension\"`, within the default maximum per grant; policy grants may reuse one "
+        "`authorization_id`, like standing grants. Before requesting a policy grant after a blocked reservation "
+        "that carried a `policy.auto_extension` evidence row, compare that row's `evidence_digest` with the latest "
+        "CLI `auto_extension.evidence_digest`; on a mismatch, stop and report it and request no new grant. Request "
+        "units only when the block reason is `insufficient_eligible_units`, and a lane slot only when it is "
+        "`lane_limit`: a grant adds at most one lane slot, and only for the lane that blocked. Units are checked "
+        "before lane slots, so one reservation can need a units grant and then a lane grant; grant them "
+        "separately, each with its own checkpoint. Reserve with an `authorization_checks` row whose `evidence_ref` "
+        "is `policy.auto_extension` and whose `evidence_digest` is the CLI-reported "
+        "`auto_extension.evidence_digest`; other evidence leaves the grant ineligible. Ceilings are cumulative per "
+        "lineage, base included, and count grants of every kind. Past a ceiling the CLI refuses the policy grant "
+        "with `auto_extension_ceiling`, the checkpoint stays `needs_authorization`, and the router stops once with "
+        "one finite proposal. Only independently recorded authority, a user decision or a standing authority "
+        "recorded outside the policy block and the setting, may fund more there; the block, the setting and the "
+        "ceiling refusal never count as that authority. On a ledger without the block, or with the block "
+        "disabled, a policy-kind request is refused with `auto_extension_disabled`. Every other request on such a "
+        "ledger behaves exactly as without this feature, so the default-invariance guarantee excludes only "
+        "policy-kind requests. Units remain separate sources",
     ],
     "skills/cc10x-router/SKILL.md": [
         "without changing route authority or quality gates. On a budget block, record the `needs_authorization` "
         "checkpoint first, then try the ledger's standing policy grant, then self-recovery, before raising a user "
         "gate. ## 1.",
-        "Budget policy setting: - `REVIEW_BUDGET_POLICY: <single-line JSON object>` in `activeContext.md ## Session "
-        "Settings` is passed verbatim as `init.policy` only when a new lineage is initialized; never on `join` or "
-        "`init` retry recovery, where the CLI keeps the committed policy. - The value must be a single-line JSON "
-        "object whose only top-level key is `auto_extension`; the router checks this before `init`, and any other "
-        "top-level key makes the setting invalid. - The setting is session-scoped: the writer removes it when that "
-        "work ends. It affects only lineages initialized while it is present; an existing ledger keeps its own "
-        "immutable copy. - After every `init` that passed the setting, record `standing policy applied (digest "
-        "<auto_extension.evidence_digest>)` in `## Decisions` and report it in the first brief, with `none` when the "
-        "result carries no `auto_extension`. A `join` without the setting that returns `auto_extension` records and "
-        "reports the same line. - On `join` or resume of an existing lineage while the setting is present, the "
-        "setting is not used: record and report `standing policy setting not used: lineage keeps its ledger policy "
-        "(digest <auto_extension.evidence_digest>)`, with `none` when the result carries no `auto_extension`. Never "
-        "apply or ignore it silently. - The setting and the ledger policy are never authority for `standing` or "
-        "`single_use` grants (review-budget.md). - An invalid value (not a single-line JSON object, a top-level key "
-        "other than `auto_extension`, or any refusal of an `init` that passed the setting, such as `invalid_policy`, "
-        "`invalid_counter` or another `invalid` or `blocked` reason): ignore the setting for that lineage, initialize "
-        "without the policy so the default caps apply, and report `policy setting invalid` in the brief; never drop "
-        "it silently. ## 2a.",
+        "BUILD may not start, even in `JUST_GO`. " + SETTING_BLOCK + " ## 2a.",
         "- " + GATE_POINTER + " " + CIRCUIT_BREAKER_SITE + " **The cost",
     ],
     "skills/cc10x-router/references/remediation-and-research.md": [
+        "For v1 budgets, use the shared ledger checkpoint/grant decision in [review-budget.md](review-budget.md), "
+        "including applicable standing authority or the ledger's standing policy. The legacy counts below",
         "- do not create more fresh-review or re-plan tasks - " + GATE_POINTER + " With an allowed policy grant, "
         "reserve the extra fresh review and re-plan under it instead of stopping, but only when no pass-2 finding "
         "needs a user decision: a finding that needs one is recorded with `scope_change: product` or "
@@ -1884,11 +1946,12 @@ PINNED_CLAUSES = {
         "- " + GATE_POINTER + " " + EXTRA_SLOTS + " " + PASS2_CARVE_OUT + " **Test-plan approval gate",
     ],
     "skills/memory-and-handoff/references/memory-file-contracts.md": [
+        "# REVIEW_BUDGET_POLICY: <single-line JSON object> ## Last Updated [timestamp] ``` "
         "`REVIEW_BUDGET_POLICY` is session-scoped: the writer removes it when that work ends, and the router applies "
         "it only when a new budget lineage is initialized; on `join` or resume it only reports the setting as not "
         "used. It is never authority for `standing` or `single_use` grants; the router records and reports "
-        "`standing policy applied (digest …)`, or `standing policy setting not used` on a continued lineage, in the "
-        "first brief. ### patterns.md",
+        "`standing policy applied (digest …)` or `standing policy: none in force` for an initialized or joined "
+        "lineage, plus `standing policy setting not used` on a continued lineage, in the first brief. ### patterns.md",
     ],
 }
 
@@ -2020,6 +2083,7 @@ def test_router_policy_is_never_standing_authority_and_recovers_conditionally() 
                    "Never retry with another digest"):
         assert needle in budget, needle
     for absent in ("still works there as before", "block is recorded standing authority",
+                   "An `init` that passed the policy setting and was refused is not a recovery case",
                    "against the digest of the expected policy block", "including an enabled ledger standing policy"):
         assert absent not in budget, absent
     for needle in ("On a budget block, record the `needs_authorization` checkpoint first, then try the ledger's "
@@ -2053,3 +2117,57 @@ def test_router_pins_operative_stop_clauses_whole() -> None:
     for absent in ("Copy only a non-null `projection`", "`init` and `join` refuse such a workflow",
                    "the reservation `blocked`: stop and report it"):
         assert absent not in budget, absent
+    assert budget.endswith(BUDGET_FILE_ENDING) and budget.count(BUDGET_FILE_ENDING) == 1
+    changelog = " ".join((SCRIPT.parents[3] / "CHANGELOG.md").read_text().split())
+    assert changelog.count(CHANGELOG_RECOVERY_CLAUSE) == 1
+
+
+def _setting_bullets() -> List[str]:
+    lines = (SCRIPT.parent.parent / "skills/cc10x-router/SKILL.md").read_text().splitlines()
+    start = lines.index("Budget policy setting:")
+    end = _unique_line(lines, "## 2a.")
+    return [line for line in lines[start + 1:end] if line.startswith("- ")]
+
+
+def test_router_policy_setting_is_invalid_only_by_shape_or_invalid_policy() -> None:
+    bullets = _setting_bullets()
+    invalid = [line for line in bullets if "`policy setting invalid`" in line and "invalid only" in line]
+    assert invalid == [SETTING_INVALID_BULLET]
+    for reason in ("fresh_pass_required", "migration_required", "lock_contention", "invalid_counter"):
+        assert all(reason not in line for line in invalid), reason
+        assert reason in SETTING_KEPT_BULLET, reason
+    assert SETTING_KEPT_BULLET in bullets and SETTING_REPORT_BULLET in bullets
+    joined = " ".join(bullets)
+    for absent in ("any refusal of an `init`", "never on `join` or `init` retry recovery",
+                   "After every `init` that passed the setting", "another `invalid` or `blocked` reason"):
+        assert absent not in joined, absent
+    budget = " ".join((SCRIPT.parent.parent / "skills/cc10x-router/references/review-budget.md").read_text().split())
+    assert "An `init` that passed the policy setting and was refused is not a recovery case" not in budget
+    assert "An `init` refused with `invalid_policy` is not a recovery case" in budget
+
+
+def test_auto_extension_policy_is_kept_when_init_needs_fresh_pass(tmp_path: Path) -> None:
+    block = auto_extension_block(max_total_units=41)
+    client = legacy_review_client(tmp_path)
+    request = dict(legacy_import_request(), policy={"auto_extension": block})
+    result = client.call(request, 2)
+    assert (result["status"], result["reasons"]) == ("blocked", ["fresh_pass_required"])
+    assert result["projection"] is not None
+    assert result["auto_extension"]["evidence_digest"] == digest(block)
+    ledger = json.loads(Path(result["projection"]["ledger_path"]).read_text())
+    assert ledger["policy"]["auto_extension"] == block
+
+
+def test_auto_extension_policy_is_kept_on_init_retry_after_migration_required(tmp_path: Path) -> None:
+    block = auto_extension_block(max_total_units=41)
+    client = legacy_review_client(tmp_path)
+    refused = client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a",
+                               policy={"auto_extension": block}), 2)
+    assert (refused["status"], refused["reasons"]) == ("blocked", ["migration_required"])
+    assert refused["projection"] is None and "auto_extension" not in refused
+    assert not (client.root / "budgets" / "lineage-a.json").exists()
+    retried = client.call(dict(legacy_import_request(), policy={"auto_extension": block}), 2)
+    assert retried["reasons"] == ["fresh_pass_required"]
+    assert retried["auto_extension"]["evidence_digest"] == digest(block)
+    ledger = json.loads(Path(retried["projection"]["ledger_path"]).read_text())
+    assert ledger["policy"]["auto_extension"] == block

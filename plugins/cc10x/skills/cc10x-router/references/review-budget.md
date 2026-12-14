@@ -40,7 +40,8 @@ before raising a user gate, in this order:
 2. `reconcile` when the workflow artifact already holds a projection mirror.
    When `reconcile` returns `allowed`, or `blocked` with only
    `fresh_pass_required`, copy the returned projection into the artifact, then
-   skip to step 4. Any other blocked `reconcile` goes to step 5 without a retry.
+   skip to step 4. Any other blocked or invalid `reconcile` goes to step 5
+   without a retry.
    `init` refuses such a workflow with `already_initialized`, and `join` either
    repeats the committed membership or refuses with `membership_mismatch`, so
    neither is the recovery there.
@@ -48,10 +49,12 @@ before raising a user gate, in this order:
    projection mirror: retry `init` with the original `lineage_id` and
    `subject_id` in the original state root, or retry `join` with the original
    source workflow for an interrupted cross-root join; import unledgered history
-   through `migration` only with corroborated evidence. An `init` that passed the
-   policy setting and was refused is not a recovery case: self-recovery never
-   retries it without its policy block (SKILL.md "Budget policy setting" owns
-   that outcome).
+   through `migration` only with corroborated evidence. An `init` refused with
+   `invalid_policy` is not a recovery case (SKILL.md "Budget policy setting"
+   owns that outcome). Any other refusal of an `init` that passed the policy
+   setting follows this order with the setting kept: a retry repeats the
+   original `init.policy`, and self-recovery never retries it without its
+   policy block.
 4. Retry the original request once with the original `lineage_id`, `subject_id`
    and request IDs.
 5. If it still fails, or a step above sends recovery here, record the exact
@@ -62,8 +65,8 @@ Copy a `projection` into the artifact only from an `allowed` result, or from a
 `blocked` result whose only reason is `fresh_pass_required` (the
 imported-opening case under "CLI and storage"). A blocked `inspect` result only
 supplies the reasons for step 1. Any other blocked `reconcile`, `init` or `join`
-result still carries a projection, but it is diagnostic only: never copy it; go
-to step 5 and never retry. A result without a projection leaves the mirror
+result that carries a projection is diagnostic only: never copy it; go to
+step 5 and never retry. A result without a projection leaves the mirror
 unchanged. Recovery never lowers `charged_units`, removes events or resets a lineage.
 
 ## CLI and storage
