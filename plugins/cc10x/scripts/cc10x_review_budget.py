@@ -387,10 +387,15 @@ def _eligible(ledger: dict, event: dict) -> list:
         if (scope["subject_id"] == event["subject_id"] and scope["scope_digest"] == event["scope_digest"]
                 and event["lane"] in scope["lanes"] and check.get("applicable") is True
                 and check.get("evidence_ref") and check.get("evidence_digest")
-                and ((grant["authorization_kind"] != "policy" and check.get("evidence_ref") != AUTO_EXTENSION_REF)
+                and ((grant["authorization_kind"] != "policy"
+                      and (check.get("evidence_ref") != AUTO_EXTENSION_REF or not _reserves_ref(ledger)))
                      or _policy_evidence(ledger, check))):
             eligible.append(grant)
     return eligible
+
+
+def _reserves_ref(ledger: dict) -> bool:
+    return "auto_extension" in ledger["policy"]
 
 
 def _policy_evidence(ledger: dict, check: dict) -> bool:
@@ -873,7 +878,7 @@ def _extend(ledger: dict, event: dict) -> None:
     kind = event["authorization_kind"]
     if kind == "policy" and event["authorization_ref"] != AUTO_EXTENSION_REF:
         raise BudgetError("invalid_authorization")
-    if kind != "policy" and event["authorization_ref"] == AUTO_EXTENSION_REF:
+    if kind != "policy" and event["authorization_ref"] == AUTO_EXTENSION_REF and _reserves_ref(ledger):
         raise BudgetError("invalid_authorization")
     if (checkpoint["action"] != "needs_authorization" or checkpoint["progress"] == "none" or
             checkpoint["scope_change"] not in ("none", "implementation", "test_allocation") or

@@ -1029,10 +1029,14 @@ def test_fifth_code_review_requires_lane_credit_without_extra_units(tmp_path):
      'auto_extension_refuses_past_lane_ceiling'),
     ('if block is None or not block["enabled"]:', 'if block is None:',
      'auto_extension_absent_or_disabled_keeps_defaults'),
-    ('if kind != "policy" and event["authorization_ref"] == AUTO_EXTENSION_REF:', 'if False:',
+    ('if kind != "policy" and event["authorization_ref"] == AUTO_EXTENSION_REF and _reserves_ref(ledger):', 'if False:',
      'auto_extension_ref_is_reserved_for_policy_kind'),
     ('check.get("evidence_ref") != AUTO_EXTENSION_REF', 'True',
      'auto_extension_ref_is_reserved_for_policy_kind'),
+    ('return "auto_extension" in ledger["policy"]', 'return True',
+     'auto_extension_ref_is_unreserved_without_policy_block'),
+    ('if kind == "policy":\n        _check_policy_grant', 'if True:\n        _check_policy_grant',
+     'auto_extension_refuses_past_lane_ceiling'),
     ('sum(g["lane_increments"].get(lane, 0) for g in grants)',
      'sum(g["lane_increments"].get(lane, 0) for g in grants if g["authorization_kind"] == "policy")',
      'auto_extension_refuses_past_lane_ceiling'),
@@ -1583,6 +1587,11 @@ def test_auto_extension_refuses_past_lane_ceiling(tmp_path: Path) -> None:
     refused = client.call(policy_grant("g4", "c4", lane_increments={"code_review": 1}), 2)
     assert (refused["status"], refused["reasons"]) == ("blocked", ["auto_extension_ceiling"])
     assert ledger_bytes(client) == before
+    human = client.call(grant("g5", "c4", authorization_scope=scope, additional_units=0, lane_increments={"code_review": 1}))
+    assert human["status"] == "allowed"
+    client.call(checkpoint(client, "c5"))
+    later = client.call(policy_grant("g6", "c5", lane_increments={"code_review": 1}), 2)
+    assert later["reasons"] == ["auto_extension_ceiling"]
 
 
 def test_auto_extension_ref_is_reserved_for_policy_kind(tmp_path: Path) -> None:
@@ -1608,6 +1617,24 @@ def test_auto_extension_ref_is_reserved_for_policy_kind(tmp_path: Path) -> None:
     assert client.call(code_review(client, "fifth", authorization_checks=forged), 2)["reasons"] == ["lane_limit"]
     human_checks = [dict(grant_id="g", applicable=True, evidence_ref="decision-a", evidence_digest=digest("authority"))]
     assert client.call(code_review(client, "fifth", authorization_checks=human_checks))["dispatch"] == "new"
+
+
+def test_auto_extension_ref_is_unreserved_without_policy_block(tmp_path: Path) -> None:
+    client = Client(tmp_path)
+    for index in range(4):
+        client.call(code_review(client, str(index)))
+    client.call(checkpoint(client))
+    scope = dict(subject_id="subject-a", lanes=["code_review"], scope_digest=digest("scope"))
+    cited = grant("g", "c", authorization_ref="policy.auto_extension", authorization_scope=scope,
+                  additional_units=0, lane_increments={"code_review": 1})
+    assert client.call(cited)["status"] == "allowed"
+    checks = [dict(grant_id="g", applicable=True, evidence_ref="policy.auto_extension", evidence_digest=digest("arbitrary"))]
+    assert client.call(code_review(client, "fifth", authorization_checks=checks))["dispatch"] == "new"
+    client.call(checkpoint(client, "c2", action="continue"))
+    later = dict(cited, event_id="g2", grant_id="g2", checkpoint_id="c2")
+    assert client.call(later, 2)["reasons"] == ["ineligible_authorization"]
+    misnamed = dict(policy_grant("g2", "c2", lane_increments={"code_review": 1}), authorization_ref="decision-a")
+    assert client.call(misnamed, 3)["reasons"] == ["invalid_authorization"]
 
 
 def test_auto_extension_refuses_past_unit_ceiling(tmp_path: Path) -> None:
