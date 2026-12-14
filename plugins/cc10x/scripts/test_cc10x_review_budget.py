@@ -1789,3 +1789,55 @@ def test_auto_extension_stale_projection_recovers_without_reset(tmp_path: Path) 
     retried = client.call(client.reserve("b", source="source-b"))
     assert (retried["dispatch"], retried["projection"]["charged_units"]) == ("new", 2)
     assert "auto_extension" in retried
+
+
+GATE_POINTER = ("Standing-policy pointer: with recorded standing authority, including an enabled ledger standing "
+                "policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), "
+                "and the stop or user question stated here applies only when that decision is refused.")
+
+JUST_GO_EXCEPTION_LINE = (
+    "- While `JUST_GO=true`, auto-default AskUserQuestion gates to the recommended option EXCEPT: REVERT, "
+    "failure-stop gates, destructive finishing options (auto-pick `Keep as-is`; never merge/push/discard), "
+    "drop-work confirmations (the §14 drop-work rule and Discard's typed `discard`), and plans with unresolved "
+    "Open Decisions (BUILD may not start). A JUST_GO auto-answer is never the user's agreement. "
+    "Log each auto-choice in `## Decisions`.")
+
+
+def test_router_documents_standing_policy_and_recovery() -> None:
+    plugin = SCRIPT.parent.parent
+    references = plugin / "skills/cc10x-router/references"
+    budget = (references / "review-budget.md").read_text()
+    skill = (plugin / "skills/cc10x-router/SKILL.md").read_text()
+    plan = (references / "plan-workflow.md").read_text()
+    remediation = (references / "remediation-and-research.md").read_text()
+    qa = (references / "qa-workflow.md").read_text()
+    memory = (plugin / "skills/memory-and-handoff/references/memory-file-contracts.md").read_text()
+    for needle in ('authorization_kind: "policy"', "auto_extension_ceiling", "auto_extension_disabled",
+                   "policy.auto_extension", "evidence_digest", "Standing policy grants", "Self-recovery"):
+        assert needle in budget, needle
+    order = [budget.index(step) for step in ("1. `inspect`", "2. `reconcile`", "3. Retry `init`")]
+    assert order == sorted(order)
+    assert "`join`" in budget[order[2]:order[2] + 400]
+    assert "REVIEW_BUDGET_POLICY" in skill
+    assert "the writer removes it when that work ends" in skill
+    assert JUST_GO_EXCEPTION_LINE in skill.splitlines()
+    assert "pass-2 findings escalate to the human; more passes polish a wrong plan" in plan
+    for sentence in ("- If count >= 3, ask the user how to proceed BEFORE creating a 4th remediation cycle.",
+                     "Reaching the fresh-review cap is a stopping point, not closure.",
+                     "the fresh-review cap may already be spent, and the router owns that decision.",
+                     "  - do not create more fresh-review or re-plan tasks"):
+        assert sentence in remediation, sentence
+    assert "**Maximum fresh-review passes: 2.**" in qa
+    assert "cycles beyond 3 run only on explicit user go-ahead" in skill
+    assert [text.count(GATE_POINTER) for text in (plan, remediation, skill, qa)] == [1, 4, 3, 1]
+    others = [path for path in plugin.rglob("*.md")
+              if path.name not in ("plan-workflow.md", "remediation-and-research.md", "SKILL.md", "qa-workflow.md")
+              and GATE_POINTER in path.read_text()]
+    assert others == []
+    lines = remediation.splitlines()
+    closing = lines.index("  - do not create more fresh-review or re-plan tasks")
+    assert GATE_POINTER in lines[closing + 1]
+    assert remediation.count(">= 3") + remediation.count(">=3") == 1
+    assert "the ledger's standing policy" in remediation
+    assert "REVIEW_BUDGET_POLICY" in memory
+    assert "the writer removes it when that work ends" in memory
