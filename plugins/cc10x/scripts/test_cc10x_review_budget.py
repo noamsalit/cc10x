@@ -1791,9 +1791,22 @@ def test_auto_extension_stale_projection_recovers_without_reset(tmp_path: Path) 
     assert "auto_extension" in retried
 
 
-GATE_POINTER = ("Standing-policy pointer: with recorded standing authority, including an enabled ledger standing "
+GATE_POINTER = ("Standing-policy pointer: with recorded standing authority or an enabled ledger standing "
                 "policy, the checkpoint decision in review-budget.md runs first (policy grant, then self-recovery), "
                 "and the stop or user question stated here applies only when that decision is refused.")
+
+POINTER_MARKER = "Standing-policy pointer"
+
+EXTRA_SLOTS = "With an allowed policy grant, create the authorized extra fresh-review graph slots on demand (review-budget.md)."
+
+NOT_STANDING_AUTHORITY = "never authority for `standing` or `single_use` grants"
+
+TRUST_RULE_LINES = [
+    "Trust rule:",
+    "",
+    "- `JUST_GO` never overrides explicit user/project standards, open plan decisions, or failure-stop gates.",
+    "- If a plan still has unresolved `Open Decisions`, BUILD may not start, even in `JUST_GO`.",
+]
 
 JUST_GO_EXCEPTION_LINE = (
     "- While `JUST_GO=true`, auto-default AskUserQuestion gates to the recommended option EXCEPT: REVERT, "
@@ -1830,14 +1843,106 @@ def test_router_documents_standing_policy_and_recovery() -> None:
     assert "**Maximum fresh-review passes: 2.**" in qa
     assert "cycles beyond 3 run only on explicit user go-ahead" in skill
     assert [text.count(GATE_POINTER) for text in (plan, remediation, skill, qa)] == [1, 4, 3, 1]
-    others = [path for path in plugin.rglob("*.md")
-              if path.name not in ("plan-workflow.md", "remediation-and-research.md", "SKILL.md", "qa-workflow.md")
-              and GATE_POINTER in path.read_text()]
-    assert others == []
-    lines = remediation.splitlines()
-    closing = lines.index("  - do not create more fresh-review or re-plan tasks")
-    assert GATE_POINTER in lines[closing + 1]
+    assert [text.count(POINTER_MARKER) for text in (plan, remediation, skill, qa)] == [1, 4, 3, 1]
     assert remediation.count(">= 3") + remediation.count(">=3") == 1
     assert "the ledger's standing policy" in remediation
     assert "REVIEW_BUDGET_POLICY" in memory
     assert "the writer removes it when that work ends" in memory
+
+
+def _pointer_scan_leaks(repo: Path, sites: List[Path]) -> List[Path]:
+    allowed = {path.resolve() for path in sites} | {Path(__file__).resolve()}
+    leaks: List[Path] = []
+    for path in repo.rglob("*"):
+        if ".git" in path.relative_to(repo).parts or not path.is_file() or path.resolve() in allowed:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if POINTER_MARKER in text:
+            leaks.append(path)
+    return leaks
+
+
+def _unique_line(lines: List[str], prefix: str) -> int:
+    matches = [index for index, line in enumerate(lines) if line.startswith(prefix)]
+    assert len(matches) == 1, (prefix, matches)
+    return matches[0]
+
+
+def test_router_gate_pointers_sit_after_their_anchors() -> None:
+    plugin = SCRIPT.parent.parent
+    references = plugin / "skills/cc10x-router/references"
+    paths = {name: references / (name + ".md") for name in ("plan-workflow", "remediation-and-research", "qa-workflow")}
+    paths["SKILL"] = plugin / "skills/cc10x-router/SKILL.md"
+    lines = {name: path.read_text().splitlines() for name, path in paths.items()}
+    sites = [
+        ("plan-workflow", "   - Maximum fresh-review passes: 2 — pass-2 findings escalate to the human;", 1,
+         "     - " + GATE_POINTER + " " + EXTRA_SLOTS, True),
+        ("remediation-and-research", "- If count >= 3, ask the user how to proceed BEFORE creating", 1,
+         "- " + GATE_POINTER, True),
+        ("remediation-and-research", "Reaching the fresh-review cap is a stopping point, not closure.", 2,
+         GATE_POINTER, True),
+        ("remediation-and-research", "- On `FINDINGS`, the same three non-writes apply", 1,
+         "  - " + GATE_POINTER, True),
+        ("remediation-and-research", "  - do not create more fresh-review or re-plan tasks", 1,
+         "- " + GATE_POINTER + " ", False),
+        ("qa-workflow", "- **Pass 1 returns `FINDINGS`**", 1, "  - " + GATE_POINTER + " " + EXTRA_SLOTS, True),
+        ("SKILL", "- All §14 hard rules still bind:", 1, "  - " + GATE_POINTER, True),
+        ("SKILL", "- Never let a remediation loop create a 4th cycle", 1, "  - " + GATE_POINTER, True),
+    ]
+    for name, anchor, offset, expected, exact in sites:
+        index = _unique_line(lines[name], anchor)
+        follower = lines[name][index + offset]
+        assert follower == expected if exact else follower.startswith(expected), (name, anchor, follower)
+        assert all(not line.strip() for line in lines[name][index + 1:index + offset]), (name, anchor)
+        assert POINTER_MARKER not in lines[name][index], (name, anchor)
+    hard_rules = lines["SKILL"][_unique_line(lines["SKILL"], "- All §14 hard rules still bind:")]
+    assert hard_rules.endswith("without a human checkpoint, fail closed on ambiguity or skipped work.")
+    cycle = lines["SKILL"][_unique_line(lines["SKILL"], "| **Cycle** |")]
+    assert cycle.endswith("cycles beyond 3 run only on explicit user go-ahead. " + GATE_POINTER + " |")
+    assert _pointer_scan_leaks(SCRIPT.parents[3], list(paths.values())) == []
+
+
+def test_router_policy_is_never_standing_authority_and_recovers_conditionally() -> None:
+    plugin = SCRIPT.parent.parent
+    references = plugin / "skills/cc10x-router/references"
+    budget = " ".join((references / "review-budget.md").read_text().split())
+    skill_text = (plugin / "skills/cc10x-router/SKILL.md").read_text()
+    skill = " ".join(skill_text.split())
+    remediation = " ".join((references / "remediation-and-research.md").read_text().split())
+    memory_text = (plugin / "skills/memory-and-handoff/references/memory-file-contracts.md").read_text()
+    memory = " ".join(memory_text.split())
+    for needle in ("2. `reconcile` when the workflow artifact already holds a projection mirror",
+                   "`already_initialized`",
+                   "3. Retry `init`, `join` or migration only when the workflow artifact holds no projection mirror",
+                   "with the original `lineage_id` and `subject_id`",
+                   "Copy only a non-null `projection`",
+                   "self-recovery never retries it without its policy block",
+                   "Recovery never lowers `charged_units`, removes events or resets a lineage.",
+                   "record the `needs_authorization` checkpoint first",
+                   NOT_STANDING_AUTHORITY,
+                   "Only independently recorded authority",
+                   "The router never computes this digest",
+                   "never retry with another digest"):
+        assert needle in budget, needle
+    for absent in ("still works there as before", "block is recorded standing authority",
+                   "against the digest of the expected policy block", "including an enabled ledger standing policy"):
+        assert absent not in budget, absent
+    for needle in ("On a budget block, record the `needs_authorization` checkpoint first, then try the ledger's "
+                   "standing policy grant, then self-recovery, before raising a user gate.",
+                   NOT_STANDING_AUTHORITY, "standing policy applied (digest", "standing policy setting not used",
+                   "policy setting invalid", "initialize without the policy"):
+        assert needle in skill, needle
+    skill_lines = skill_text.splitlines()
+    start = skill_lines.index(TRUST_RULE_LINES[0])
+    assert skill_lines[start:start + len(TRUST_RULE_LINES)] == TRUST_RULE_LINES
+    assert skill_lines[start + len(TRUST_RULE_LINES)] == ""
+    assert ("a finding that needs one is recorded with `scope_change: product` or `scope_change: architecture`"
+            in remediation)
+    assert "instead of stopping." not in remediation
+    assert "# REVIEW_BUDGET_POLICY: <single-line JSON object>" in memory_text.splitlines()
+    assert "(absent)" not in memory_text
+    for needle in (NOT_STANDING_AUTHORITY, "standing policy applied (digest"):
+        assert needle in memory, needle
