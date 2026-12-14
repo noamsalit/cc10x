@@ -9,8 +9,12 @@ import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING, List, Optional
 
 import pytest
+
+if TYPE_CHECKING:
+    from cc10x_review_budget import AutoExtensionPolicy
 
 SCRIPT = Path(__file__).with_name("cc10x_review_budget.py")
 
@@ -1020,6 +1024,11 @@ def test_fifth_code_review_requires_lane_credit_without_extra_units(tmp_path):
      'contract_correction_preserves_covering_proof and missing'),
     ('e["verdict"] == "PASS"', 'e["verdict"] in ("PASS", "FINDINGS")',
      'contract_correction_findings_never_close'),
+    ('if units > status["unit_headroom"]:', 'if False:', 'auto_extension_refuses_past_unit_ceiling'),
+    ('if any(n > status["lane_headroom"][lane] for lane, n in increments.items()):', 'if False:',
+     'auto_extension_refuses_past_lane_ceiling'),
+    ('if block is None or not block["enabled"]:', 'if block is None:',
+     'auto_extension_absent_or_disabled_keeps_defaults'),
 ])
 def test_negative_controls_falsify_distinct_budget_claims(tmp_path, needle, replacement, scenario):
     source = SCRIPT.read_text()
@@ -1484,3 +1493,214 @@ def test_initialization_is_durable_and_does_not_write_workflow(tmp_path):
     assert workflow.read_bytes() == before
     ledger = json.loads(Path(projection["ledger_path"]).read_text())
     assert (ledger["revision"], ledger["event_count"]) == (1, 0)
+
+
+def auto_extension_block(max_total_units: int = 48, code_review: int = 5, enabled: bool = True) -> AutoExtensionPolicy:
+    return {"enabled": enabled, "max_total_units": max_total_units,
+            "lane_ceilings": {"fresh": 3, "amendment": 5, "code_review": code_review, "remediation": 5}}
+
+
+def policy_client(root: Path, block: Optional[dict], project: bool = True) -> Client:
+    client = Client(root, initialize=False)
+    client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a",
+                     policy={"auto_extension": block}), project=project)
+    return client
+
+
+def policy_grant(name: str, checkpoint_id: str, units: int = 0, lane_increments: Optional[dict] = None,
+                 lanes: Optional[List[str]] = None) -> dict:
+    scope = dict(subject_id="subject-a", lanes=lanes or ["code_review"], scope_digest=digest("scope"))
+    return grant(name, checkpoint_id, authorization_id="standing-policy", authorization_kind="policy",
+                 authorization_ref="policy.auto_extension", authorization_scope=scope,
+                 additional_units=units, lane_increments=lane_increments or {})
+
+
+def policy_checks(grant_id: str, block: dict) -> List[dict]:
+    return [dict(grant_id=grant_id, applicable=True, evidence_ref="policy.auto_extension",
+                 evidence_digest=digest(block))]
+
+
+def code_review(client: Client, name: str, **changes: object) -> dict:
+    return client.reserve(name, role="code-reviewer", source=name, lane="code_review", **changes)
+
+
+def valid_review(client: Client, name: str) -> dict:
+    return client.finish(name, "valid", contract_ref="contract", contract_digest=digest("contract"), verdict="APPROVE")
+
+
+def ledger_events(client: Client) -> List[dict]:
+    path = Path(client.call(dict(op="inspect"))["projection"]["ledger_path"])
+    return json.loads(path.read_text())["events"]
+
+
+def ledger_bytes(client: Client) -> bytes:
+    return Path(client.call(dict(op="inspect"))["projection"]["ledger_path"]).read_bytes()
+
+
+def test_auto_extension_grants_within_ceiling_after_progress_checkpoint(tmp_path: Path) -> None:
+    block = auto_extension_block()
+    client = policy_client(tmp_path, block)
+    for index in range(4):
+        client.call(code_review(client, str(index)))
+        client.call(valid_review(client, str(index)))
+    assert client.call(code_review(client, "fifth"), 2)["reasons"] == ["lane_limit"]
+    client.call(checkpoint(client))
+    wrong_ref = dict(policy_grant("g", "c", lane_increments={"code_review": 1}), authorization_ref="decision-a")
+    assert client.call(wrong_ref, 3)["reasons"] == ["invalid_authorization"]
+    granted = client.call(policy_grant("g", "c", lane_increments={"code_review": 1}))
+    assert granted["status"] == "allowed"
+    result = client.call(code_review(client, "fifth", authorization_checks=policy_checks("g", block)))
+    assert result["dispatch"] == "new"
+    assert result["reservation"]["lane_funding"] == dict(source="grant", grant_id="g")
+    events = [e for e in ledger_events(client) if e["kind"] == "extension_granted"]
+    assert [(e["authorization_kind"], e["authorization_ref"]) for e in events] == [("policy", "policy.auto_extension")]
+    finished = client.call(valid_review(client, "fifth"))
+    assert finished["projection"]["counts"]["code_review_valid"] == 5
+
+
+def test_auto_extension_refuses_past_lane_ceiling(tmp_path: Path) -> None:
+    client = policy_client(tmp_path, auto_extension_block(code_review=5))
+    client.call(checkpoint(client))
+    client.call(policy_grant("g", "c", lane_increments={"code_review": 1}))
+    client.call(checkpoint(client, "c2"))
+    before = ledger_bytes(client)
+    refused = client.call(policy_grant("g2", "c2", lane_increments={"code_review": 1}), 2)
+    assert (refused["status"], refused["reasons"]) == ("blocked", ["auto_extension_ceiling"])
+    assert ledger_bytes(client) == before
+    scope = dict(subject_id="subject-a", lanes=["code_review"], scope_digest=digest("scope"))
+    mixed = grant("g3", "c2", authorization_id="standing-policy", authorization_scope=scope,
+                  additional_units=0, lane_increments={"code_review": 1})
+    assert client.call(mixed, 2)["reasons"] == ["authorization_consumed"]
+    human = client.call(grant("g3", "c2", authorization_scope=scope, additional_units=0, lane_increments={"code_review": 1}))
+    assert human["status"] == "allowed"
+    client.call(checkpoint(client, "c3"))
+    assert client.call(policy_grant("g4", "c3", lane_increments={"code_review": 1}), 2)["reasons"] == ["auto_extension_ceiling"]
+
+
+def test_auto_extension_refuses_past_unit_ceiling(tmp_path: Path) -> None:
+    client = policy_client(tmp_path, auto_extension_block(max_total_units=43))
+    client.call(checkpoint(client))
+    first = client.call(policy_grant("g", "c", units=8, lanes=["work"]))
+    assert first["auto_extension"]["unit_headroom"] == 3
+    assert client.call(dict(policy_grant("g", "c", units=8, lanes=["work"]), event_id="transport"))["ledger_revision"] == first["ledger_revision"]
+    client.call(checkpoint(client, "c2"))
+    before = ledger_bytes(client)
+    assert client.call(policy_grant("g2", "c2", units=8, lanes=["work"]), 2)["reasons"] == ["auto_extension_ceiling"]
+    assert ledger_bytes(client) == before
+    last = client.call(policy_grant("g2", "c2", units=3, lanes=["work"]))
+    assert (last["status"], last["auto_extension"]["unit_headroom"]) == ("allowed", 0)
+
+
+def test_auto_extension_requires_progress_checkpoint(tmp_path: Path) -> None:
+    client = policy_client(tmp_path, auto_extension_block())
+    assert client.call(checkpoint(client, "none", progress="none"), 2)["reasons"] == ["progress_stop"]
+    missing = client.call(policy_grant("g", "missing", lane_increments={"code_review": 1}), 2)
+    assert missing["reasons"] == ["stale_checkpoint"]
+    client.call(checkpoint(client, action="continue"))
+    refused = client.call(policy_grant("g", "c", lane_increments={"code_review": 1}), 2)
+    assert refused["reasons"] == ["ineligible_authorization"]
+
+
+def test_auto_extension_absent_or_disabled_keeps_defaults(tmp_path: Path) -> None:
+    absent = Client(tmp_path / "absent")
+    inspected = absent.call(dict(op="inspect"))
+    assert "auto_extension" not in inspected
+    ledger = json.loads(Path(inspected["projection"]["ledger_path"]).read_text())
+    assert ledger["policy"] == dict(base_units=32, extension_units=8, fresh_limit=2, remediation_limit=3,
+                                    amendment_attempt_limit=3, code_review_limit=4, spec_gate_limit=3)
+    absent.call(checkpoint(absent))
+    refused = absent.call(policy_grant("g", "c", lane_increments={"code_review": 1}), 2)
+    assert (refused["reasons"], "auto_extension" in refused) == (["auto_extension_disabled"], False)
+    disabled = policy_client(tmp_path / "disabled", auto_extension_block(enabled=False))
+    assert "auto_extension" not in disabled.call(dict(op="inspect"))
+    disabled.call(checkpoint(disabled))
+    refused = disabled.call(policy_grant("g", "c", lane_increments={"code_review": 1}), 2)
+    assert refused["reasons"] == ["auto_extension_disabled"]
+
+
+@pytest.mark.parametrize("change", [dict(enabled=1), dict(max_total_units=True), dict(extra=1),
+                                    dict(lane_ceilings={"fresh": 3, "amendment": 5, "code_review": 5}),
+                                    dict(lane_ceilings={"fresh": 3, "amendment": 5, "code_review": 3, "remediation": 5}),
+                                    dict(max_total_units=31)])
+def test_auto_extension_policy_schema_is_validated(tmp_path: Path, change: dict) -> None:
+    client = Client(tmp_path, initialize=False)
+    block = dict(auto_extension_block(), **change)
+    result = client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a",
+                              policy={"auto_extension": block}), 3)
+    assert (result["status"], result["reasons"]) == ("invalid", ["invalid_policy"])
+    assert not (client.root / "budgets" / "lineage-a.json").exists()
+
+
+def test_auto_extension_policy_is_immutable_on_retry_and_join(tmp_path: Path) -> None:
+    original = auto_extension_block(max_total_units=48)
+    client = policy_client(tmp_path / "first", original, project=False)
+    retried = client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a",
+                               policy={"auto_extension": auto_extension_block(max_total_units=43, code_review=7)}))
+    assert retried["auto_extension"]["evidence_digest"] == digest(original)
+    assert retried["auto_extension"]["unit_headroom"] == 16
+    assert json.loads(Path(retried["projection"]["ledger_path"]).read_text())["policy"]["auto_extension"] == original
+    source = client.workflow
+    client.root = tmp_path / "second" / ".cc10x"
+    client.workflow = client.root / "workflows" / "wf-b.json"
+    client.workflow.parent.mkdir(parents=True)
+    client.workflow.write_text(json.dumps({"workflow_uuid": "wf-b"}))
+    joined = client.call(dict(op="join", source_workflow=str(source)))
+    assert joined["auto_extension"]["evidence_digest"] == digest(original)
+    assert joined["auto_extension"]["lane_headroom"]["code_review"] == 1
+
+
+def test_auto_extension_reservation_requires_policy_evidence(tmp_path: Path) -> None:
+    block = auto_extension_block()
+    client = policy_client(tmp_path, block)
+    for index in range(4):
+        client.call(code_review(client, str(index)))
+    client.call(checkpoint(client))
+    client.call(policy_grant("g", "c", lane_increments={"code_review": 1}))
+    forged = [dict(policy_checks("g", block)[0], evidence_digest=digest("other"))]
+    assert client.call(code_review(client, "fifth", authorization_checks=forged), 2)["reasons"] == ["lane_limit"]
+    renamed = [dict(policy_checks("g", block)[0], evidence_ref="decision-a")]
+    assert client.call(code_review(client, "fifth", authorization_checks=renamed), 2)["reasons"] == ["lane_limit"]
+    assert client.call(code_review(client, "fifth", authorization_checks=policy_checks("g", block)))["dispatch"] == "new"
+
+
+def test_auto_extension_reports_headroom_and_evidence(tmp_path: Path) -> None:
+    block = auto_extension_block()
+    client = policy_client(tmp_path, block)
+    inspected = client.call(dict(op="inspect"))
+    assert inspected["auto_extension"] == {"evidence_ref": "policy.auto_extension", "evidence_digest": digest(block),
+                                           "unit_headroom": 16,
+                                           "lane_headroom": {"fresh": 1, "amendment": 2, "code_review": 1, "remediation": 2}}
+    assert "auto_extension" not in inspected["projection"]
+    client.call(checkpoint(client))
+    client.call(grant(additional_units=8, lane_increments={"remediation": 1}))
+    inspected = client.call(dict(op="inspect"))
+    assert (inspected["auto_extension"]["unit_headroom"], inspected["auto_extension"]["lane_headroom"]) == (
+        8, {"fresh": 1, "amendment": 2, "code_review": 1, "remediation": 1})
+
+
+def test_auto_extension_tampered_grant_is_accounting_conflict(tmp_path: Path) -> None:
+    client = policy_client(tmp_path, auto_extension_block(max_total_units=43))
+    client.call(checkpoint(client))
+    client.call(policy_grant("g", "c", units=8, lanes=["work"]))
+    client.call(checkpoint(client, "c2"))
+    result = client.call(policy_grant("g2", "c2", units=3, lanes=["work"]))
+    path = Path(result["projection"]["ledger_path"])
+    ledger = json.loads(path.read_text())
+    ledger["events"][-1]["additional_units"] = 8
+    path.write_text(json.dumps(ledger))
+    before = path.read_bytes()
+    inspected = client.call(dict(op="inspect"), 3)
+    assert (inspected["status"], inspected["reasons"]) == ("invalid", ["accounting_conflict"])
+    assert path.read_bytes() == before
+
+
+def test_auto_extension_stale_projection_recovers_without_reset(tmp_path: Path) -> None:
+    client = policy_client(tmp_path, auto_extension_block())
+    client.call(client.reserve(), project=False)
+    stale = client.call(client.reserve("b", source="source-b"), 2)
+    assert stale["reasons"] == ["projection_stale"]
+    reconciled = client.call(dict(op="reconcile"))
+    assert reconciled["projection"]["charged_units"] == 1
+    retried = client.call(client.reserve("b", source="source-b"))
+    assert (retried["dispatch"], retried["projection"]["charged_units"]) == ("new", 2)
+    assert "auto_extension" in retried

@@ -25,6 +25,27 @@ EMPTY_COUNTS = dict(attempts=0, fresh_valid=0, amendment_valid=0,
                     code_review_valid=0, remediation_attempts=0)
 LIMITS = dict(fresh="fresh_limit", amendment="amendment_attempt_limit",
               code_review="code_review_limit", remediation="remediation_limit")
+AUTO_EXTENSION_REF = "policy.auto_extension"
+
+
+class LaneCeilings(TypedDict):
+    fresh: int
+    amendment: int
+    code_review: int
+    remediation: int
+
+
+class AutoExtensionPolicy(TypedDict):
+    enabled: bool
+    max_total_units: int
+    lane_ceilings: LaneCeilings
+
+
+class AutoExtensionStatus(TypedDict):
+    evidence_ref: str
+    evidence_digest: str
+    unit_headroom: int
+    lane_headroom: LaneCeilings
 
 
 class EventHeader(TypedDict):
@@ -106,7 +127,7 @@ class Extension(EventHeader):
     kind: Literal["extension_granted"]
     grant_id: str
     authorization_id: str
-    authorization_kind: Literal["single_use", "standing"]
+    authorization_kind: Literal["single_use", "standing", "policy"]
     authorization_ref: str
     authorization_scope: dict
     checkpoint_id: str
@@ -365,9 +386,15 @@ def _eligible(ledger: dict, event: dict) -> list:
         check = checks.get(grant["grant_id"], {})
         if (scope["subject_id"] == event["subject_id"] and scope["scope_digest"] == event["scope_digest"]
                 and event["lane"] in scope["lanes"] and check.get("applicable") is True
-                and check.get("evidence_ref") and check.get("evidence_digest")):
+                and check.get("evidence_ref") and check.get("evidence_digest")
+                and (grant["authorization_kind"] != "policy" or _policy_evidence(ledger, check))):
             eligible.append(grant)
     return eligible
+
+
+def _policy_evidence(ledger: dict, check: dict) -> bool:
+    return (check.get("evidence_ref") == AUTO_EXTENSION_REF and
+            check.get("evidence_digest") == _digest(ledger["policy"].get("auto_extension")))
 
 
 def _fund(ledger: dict, event: dict, units: int) -> None:
@@ -411,6 +438,69 @@ def _fund(ledger: dict, event: dict, units: int) -> None:
     raise BudgetError("lane_limit", "blocked")
 
 
+def _at_least(value: object, floor: int) -> bool:
+    return type(value) is int and value >= max(floor, 1)
+
+
+def _validate_auto_extension(policy: dict) -> None:
+    block = policy["auto_extension"]
+    if not isinstance(block, dict) or set(block) != {"enabled", "max_total_units", "lane_ceilings"}:
+        raise BudgetError("invalid_policy")
+    ceilings = block["lane_ceilings"]
+    if type(block["enabled"]) is not bool or not isinstance(ceilings, dict) or set(ceilings) != set(LIMITS):
+        raise BudgetError("invalid_policy")
+    if not _at_least(block["max_total_units"], policy["base_units"]):
+        raise BudgetError("invalid_policy")
+    if not all(_at_least(ceilings[lane], policy[LIMITS[lane]]) for lane in LIMITS):
+        raise BudgetError("invalid_policy")
+
+
+def _auto_extension_policy(ledger: dict) -> Optional[AutoExtensionPolicy]:
+    block = ledger["policy"].get("auto_extension")
+    if block is None or not block["enabled"]:
+        return None
+    return block
+
+
+def _lane_headroom(ledger: dict, ceilings: LaneCeilings) -> LaneCeilings:
+    grants = _events(ledger, "extension_granted")
+
+    def room(lane: str, ceiling: int) -> int:
+        used = ledger["policy"][LIMITS[lane]] + sum(g["lane_increments"].get(lane, 0) for g in grants)
+        return max(ceiling - used, 0)
+
+    return LaneCeilings(fresh=room("fresh", ceilings["fresh"]),
+                        amendment=room("amendment", ceilings["amendment"]),
+                        code_review=room("code_review", ceilings["code_review"]),
+                        remediation=room("remediation", ceilings["remediation"]))
+
+
+def _auto_extension_status(ledger: dict) -> Optional[AutoExtensionStatus]:
+    block = _auto_extension_policy(ledger)
+    if block is None:
+        return None
+    granted = sum(g["additional_units"] for g in _events(ledger, "extension_granted"))
+    used = ledger["policy"]["base_units"] + granted
+    return AutoExtensionStatus(evidence_ref=AUTO_EXTENSION_REF, evidence_digest=_digest(block),
+                               unit_headroom=max(block["max_total_units"] - used, 0),
+                               lane_headroom=_lane_headroom(ledger, block["lane_ceilings"]))
+
+
+def _auto_extension_output(ledger: dict) -> dict:
+    status = _auto_extension_status(ledger)
+    return {} if status is None else {"auto_extension": status}
+
+
+def _check_policy_grant(ledger: dict, units: int, increments: dict) -> None:
+    status = _auto_extension_status(ledger)
+    if status is None:
+        raise BudgetError("auto_extension_disabled", "blocked")
+    if units > status["unit_headroom"]:
+        raise BudgetError("auto_extension_ceiling", "blocked")
+    if any(n > status["lane_headroom"][lane] for lane, n in increments.items()):
+        raise BudgetError("auto_extension_ceiling", "blocked")
+
+
 def _validate_ledger(ledger: dict) -> None:
     if type(ledger["version"]) is not int or ledger["version"] != 1:
         raise BudgetError("unsupported_version")
@@ -420,13 +510,15 @@ def _validate_ledger(ledger: dict) -> None:
         raise BudgetError("accounting_conflict")
     if ledger["revision"] != ledger["event_count"] + len(ledger["members"]):
         raise BudgetError("accounting_conflict")
-    if set(ledger["policy"]) != set(DEFAULT_POLICY):
+    if set(ledger["policy"]) - {"auto_extension"} != set(DEFAULT_POLICY):
         raise BudgetError("invalid_policy")
-    for value in ledger["policy"].values():
-        _integer(value, 1)
+    for key in DEFAULT_POLICY:
+        _integer(ledger["policy"][key], 1)
     for key in ("fresh_limit", "remediation_limit", "amendment_attempt_limit", "spec_gate_limit"):
         if ledger["policy"][key] != DEFAULT_POLICY[key]:
             raise BudgetError("invalid_policy")
+    if "auto_extension" in ledger["policy"]:
+        _validate_auto_extension(ledger["policy"])
     _integer(ledger["opening"]["charged_units"])
     imported_ids = ledger["opening"].get("evidence_attempt_ids", [])
     if not isinstance(imported_ids, list) or len(set(imported_ids)) != len(imported_ids):
@@ -782,10 +874,13 @@ def _extend(ledger: dict, event: dict) -> None:
             scope["subject_id"] != event["subject_id"] or checkpoint["subject_id"] != event["subject_id"] or
             scope["scope_digest"] != checkpoint["scope_digest"] or not event["authorization_ref"]):
         raise BudgetError("ineligible_authorization", "blocked")
-    if event["authorization_kind"] not in ("single_use", "standing"):
+    kind = event["authorization_kind"]
+    if kind not in ("single_use", "standing", "policy"):
+        raise BudgetError("invalid_authorization")
+    if kind == "policy" and event["authorization_ref"] != AUTO_EXTENSION_REF:
         raise BudgetError("invalid_authorization")
     for prior in grants:
-        if prior["authorization_id"] == event["authorization_id"] and (prior["authorization_kind"] != "standing" or event["authorization_kind"] != "standing"):
+        if prior["authorization_id"] == event["authorization_id"] and (prior["authorization_kind"] != kind or kind == "single_use"):
             raise BudgetError("authorization_consumed", "blocked")
     units = _integer(event["additional_units"])
     increments = event["lane_increments"]
@@ -795,6 +890,8 @@ def _extend(ledger: dict, event: dict) -> None:
         raise BudgetError("invalid_extension")
     if units + sum(increments.values()) == 0:
         raise BudgetError("empty_extension")
+    if kind == "policy":
+        _check_policy_grant(ledger, units, increments)
 
 
 def evaluate_budget(ledger: dict, request: dict) -> dict:
@@ -992,7 +1089,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if not existing:
                     _write(path, ledger)
                 result.update(status="allowed", projection=_projection(ledger, member["subject_id"], str(path)),
-                              ledger_revision=ledger["revision"])
+                              ledger_revision=ledger["revision"], **_auto_extension_output(ledger))
             print(json.dumps(result, allow_nan=False))
             return 0
         if request.get("op") != "init":
@@ -1010,7 +1107,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     raise BudgetError("membership_mismatch")
                 reasons = validate_budget_projection(artifact, ledger)
                 result.update(projection=_projection(ledger, mirror["subject_id"], str(path)),
-                              ledger_revision=ledger["revision"])
+                              ledger_revision=ledger["revision"], **_auto_extension_output(ledger))
                 if reasons and not (
                         request["op"] == "reconcile" and reasons == ["projection_stale"] or
                         reasons == ["fresh_pass_required"] and _fresh_proof_operation(ledger, request)):
@@ -1025,7 +1122,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                         ledger = evaluated["ledger"]
                         _write(path, ledger)
                         result.update(projection=_projection(ledger, mirror["subject_id"], str(path)),
-                                      ledger_revision=ledger["revision"])
+                                      ledger_revision=ledger["revision"], **_auto_extension_output(ledger))
                     result.update(status=evaluated["status"], reasons=evaluated["reasons"])
                     for key in ("eligible_units", "dispatch", "reservation"):
                         if key in evaluated:
@@ -1054,7 +1151,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     raise BudgetError("migration_required", "blocked")
                 # Retry only returns the committed state. Policy/migration in
                 # the request cannot rewrite an existing ledger or its funding.
-                result.update(_projection_result(artifact, ledger, subject, path))
+                result.update(_projection_result(artifact, ledger, subject, path), **_auto_extension_output(ledger))
                 print(json.dumps(result, allow_nan=False))
                 return 0 if result["status"] == "allowed" else 2
             policy = DEFAULT_POLICY.copy()
@@ -1075,7 +1172,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             _validate_ledger(ledger)
             initialized = _projection_result(artifact, ledger, subject, path)
             _write(path, ledger)
-            result.update(initialized)
+            result.update(initialized, **_auto_extension_output(ledger))
     except BudgetError as exc:
         result.update(status=exc.status, reasons=[exc.reason])
         result.pop("dispatch", None)
