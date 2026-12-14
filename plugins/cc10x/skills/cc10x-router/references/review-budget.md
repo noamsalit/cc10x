@@ -36,7 +36,9 @@ budget membership separately uses `source_workflow_uuid`.
 `migration_required`, `projection_stale` or a failed ledger write), recover
 before raising a user gate, in this order:
 
-1. `inspect` the ledger and record its exact reasons.
+1. `inspect` the ledger and record its exact reasons; without a projection
+   mirror, `inspect` only returns `migration_required`, so record the original
+   refusal reason instead.
 2. `reconcile` when the workflow artifact already holds a projection mirror.
    When `reconcile` returns `allowed`, or `blocked` with only
    `fresh_pass_required`, copy the returned projection into the artifact, then
@@ -49,12 +51,18 @@ before raising a user gate, in this order:
    projection mirror: retry `init` with the original `lineage_id` and
    `subject_id` in the original state root, or retry `join` with the original
    source workflow for an interrupted cross-root join; import unledgered history
-   through `migration` only with corroborated evidence. An `init` refused with
-   `invalid_policy` is not a recovery case (SKILL.md "Budget policy setting"
-   owns that outcome). Any other refusal of an `init` that passed the policy
-   setting follows this order with the setting kept: a retry repeats the
-   original `init.policy`, and self-recovery never retries it without its
-   policy block.
+   through `migration` only with corroborated evidence. When the refused
+   request was that `init`, this retry is its one retry: copy the projection of
+   an `allowed` or `fresh_pass_required`-only result and end recovery without
+   step 4. An `init` refused with `invalid_policy` is not a recovery case when
+   no ledger existed at its ledger path before the call (SKILL.md "Budget
+   policy setting" owns that outcome); from an existing ledger it is an
+   accounting conflict and goes to step 5. A `fresh_pass_required`-only result
+   of an `init` that passed the policy setting is not a refusal: copy its
+   projection and continue under "CLI and storage", with the setting in force;
+   it enters no self-recovery. Any other refusal of such an `init` follows this
+   order with the setting kept: a retry repeats the original `init.policy`, and
+   self-recovery never retries it without its policy block.
 4. Retry the original request once with the original `lineage_id`, `subject_id`
    and request IDs.
 5. If it still fails, or a step above sends recovery here, record the exact

@@ -1809,15 +1809,26 @@ CIRCUIT_BREAKER_SITE = ("Here it applies only to the remediation circuit-breaker
                         "fail-closed rules above take no policy grant.")
 
 SETTING_INVALID_BULLET = (
-    "- The setting is invalid only when that pre-init check fails or `init` returns `invalid_policy`. Then ignore "
-    "the setting for that lineage, initialize without the policy so the default caps apply, and report "
-    "`policy setting invalid` in the brief; never drop it silently.")
+    "- The setting is invalid only when that pre-init check fails, or when `init` returns `invalid_policy` and "
+    "no ledger existed at the lineage's ledger path (`budgets/<lineage_id>.json` under the state root) before "
+    "that call; check that path before calling `init`. Then ignore the setting for that lineage, initialize "
+    "without the policy so the default caps apply, and report `policy setting invalid` in the brief; never drop "
+    "it silently.")
+
+SETTING_LEDGER_POLICY_BULLET = (
+    "- An `invalid_policy` from an `init` that found a ledger there comes from the committed ledger, not the "
+    "setting: it is an accounting conflict, so go to step 5 of the review-budget.md self-recovery order; report "
+    "no `policy setting invalid` and run no fallback `init`.")
+
+SETTING_FRESH_PASS_BULLET = (
+    "- A `fresh_pass_required`-only result of an `init` that passed the setting is not a refusal: copy its "
+    "projection and continue under the imported-opening rules in review-budget.md \"CLI and storage\", with the "
+    "setting in force; it enters no self-recovery.")
 
 SETTING_KEPT_BULLET = (
-    "- Every other refusal of an `init` that passed the setting, such as `fresh_pass_required`, "
-    "`migration_required`, `lock_contention` or `invalid_counter`, keeps the setting: recover in the "
-    "review-budget.md self-recovery order, and copy the projection of a `fresh_pass_required`-only result as "
-    "that file allows.")
+    "- Every other refusal of an `init` that passed the setting, such as `migration_required`, "
+    "`lock_contention` or `invalid_counter`, keeps the setting: recover in the review-budget.md self-recovery "
+    "order.")
 
 SETTING_REPORT_BULLET = (
     "- When an allowed `init` or `join` result, or a copied `fresh_pass_required`-only result, carries an enabled "
@@ -1838,6 +1849,8 @@ SETTING_BLOCK = " ".join([
     "- The setting is session-scoped: the writer removes it when that work ends. It affects only lineages "
     "initialized while it is present; an existing ledger keeps its own immutable copy.",
     SETTING_INVALID_BULLET,
+    SETTING_LEDGER_POLICY_BULLET,
+    SETTING_FRESH_PASS_BULLET,
     SETTING_KEPT_BULLET,
     SETTING_REPORT_BULLET,
     "- On `join` or resume of an existing lineage while the setting is present, the setting is not used: record "
@@ -1863,7 +1876,9 @@ PINNED_CLAUSES = {
     "skills/cc10x-router/references/review-budget.md": [
         "budget membership separately uses `source_workflow_uuid`. **Self-recovery.** On a ledger refusal "
         "(`accounting_conflict`, `migration_required`, `projection_stale` or a failed ledger write), recover before "
-        "raising a user gate, in this order: 1. `inspect` the ledger and record its exact reasons. 2. `reconcile` "
+        "raising a user gate, in this order: 1. `inspect` the ledger and record its exact reasons; without a "
+        "projection mirror, `inspect` only returns `migration_required`, so record the original refusal reason "
+        "instead. 2. `reconcile` "
         "when the workflow artifact already holds a projection mirror. When `reconcile` returns `allowed`, or "
         "`blocked` with only `fresh_pass_required`, copy the returned projection into the artifact, then skip to "
         "step 4. Any other blocked or invalid `reconcile` goes to step 5 without a retry. `init` refuses such a "
@@ -1872,10 +1887,15 @@ PINNED_CLAUSES = {
         "the workflow artifact holds no projection mirror: retry `init` with the original `lineage_id` and "
         "`subject_id` in the original state root, or retry `join` with the original source workflow for an "
         "interrupted cross-root join; import unledgered history through `migration` only with corroborated "
-        "evidence. An `init` refused with `invalid_policy` is not a recovery case (SKILL.md \"Budget policy "
-        "setting\" owns that outcome). Any other refusal of an `init` that passed the policy setting follows this "
-        "order with the setting kept: a retry repeats the original `init.policy`, and self-recovery never retries "
-        "it without its policy block. 4. Retry the original request once with the original `lineage_id`, "
+        "evidence. When the refused request was that `init`, this retry is its one retry: copy the projection of "
+        "an `allowed` or `fresh_pass_required`-only result and end recovery without step 4. An `init` refused "
+        "with `invalid_policy` is not a recovery case when no ledger existed at its ledger path before the call "
+        "(SKILL.md \"Budget policy setting\" owns that outcome); from an existing ledger it is an accounting "
+        "conflict and goes to step 5. A `fresh_pass_required`-only result of an `init` that passed the policy "
+        "setting is not a refusal: copy its projection and continue under \"CLI and storage\", with the setting "
+        "in force; it enters no self-recovery. Any other refusal of such an `init` follows this order with the "
+        "setting kept: a retry repeats the original `init.policy`, and self-recovery never retries it without its "
+        "policy block. 4. Retry the original request once with the original `lineage_id`, "
         "`subject_id` and request IDs. 5. If it still fails, or a step above sends recovery here, record the exact "
         "reason, continue only work that needs no new reservation, report it, and stop once; never retry it. Copy "
         "a `projection` into the artifact only from an `allowed` result, or from a `blocked` result whose only "
@@ -2135,7 +2155,10 @@ def test_router_policy_setting_is_invalid_only_by_shape_or_invalid_policy() -> N
     assert invalid == [SETTING_INVALID_BULLET]
     for reason in ("fresh_pass_required", "migration_required", "lock_contention", "invalid_counter"):
         assert all(reason not in line for line in invalid), reason
+    for reason in ("migration_required", "lock_contention", "invalid_counter"):
         assert reason in SETTING_KEPT_BULLET, reason
+    assert "fresh_pass_required" not in SETTING_KEPT_BULLET
+    assert "fresh_pass_required" in SETTING_FRESH_PASS_BULLET
     assert SETTING_KEPT_BULLET in bullets and SETTING_REPORT_BULLET in bullets
     joined = " ".join(bullets)
     for absent in ("any refusal of an `init`", "never on `join` or `init` retry recovery",
@@ -2156,6 +2179,68 @@ def test_auto_extension_policy_is_kept_when_init_needs_fresh_pass(tmp_path: Path
     assert result["auto_extension"]["evidence_digest"] == digest(block)
     ledger = json.loads(Path(result["projection"]["ledger_path"]).read_text())
     assert ledger["policy"]["auto_extension"] == block
+    artifact = json.loads(client.workflow.read_text())
+    artifact["review_budget"] = result["projection"]
+    client.workflow.write_text(json.dumps(artifact))
+    client.call(legacy_review_checkpoint(client))
+    units = client.call(policy_grant("fresh-units", "review-checkpoint", units=1, lanes=["fresh"]))
+    assert units["projection"]["remaining_units"] == 1
+    client.call(legacy_review_checkpoint(client, "fresh-slot"))
+    slot = client.call(policy_grant("fresh-slot-grant", "fresh-slot", lane_increments={"fresh": 1}, lanes=["fresh"]))
+    assert slot["auto_extension"]["lane_headroom"]["fresh"] == 0
+    checks = policy_checks("fresh-units", block) + policy_checks("fresh-slot-grant", block)
+    review = client.reserve("fresh-review", role="plan-gap-reviewer", lane="fresh", authorization_checks=checks)
+    artifact = json.loads(client.workflow.read_text())
+    artifact["plan_input_digest"] = review["input_digest"]
+    client.workflow.write_text(json.dumps(artifact))
+    reserved = client.call(review)
+    assert (reserved["dispatch"], reserved["projection"]["charged_units"]) == ("new", 33)
+
+
+def test_init_invalid_policy_from_committed_ledger_is_not_a_setting_fault(tmp_path: Path) -> None:
+    client = Client(tmp_path, initialize=False)
+    path = client.root / "budgets" / "lineage-a.json"
+    client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a"), project=False)
+    ledger = json.loads(path.read_text())
+    ledger["policy"]["fresh_limit"] = ledger["policy"]["fresh_limit"] + 1
+    path.write_text(json.dumps(ledger))
+    before = path.read_bytes()
+    retried = client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a"), 3)
+    assert (retried["status"], retried["reasons"]) == ("invalid", ["invalid_policy"])
+    with_setting = client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a",
+                                    policy={"auto_extension": auto_extension_block()}), 3)
+    assert with_setting["reasons"] == ["invalid_policy"] and path.read_bytes() == before
+
+
+def test_inspect_without_projection_mirror_reports_only_migration_required(tmp_path: Path) -> None:
+    client = legacy_review_client(tmp_path)
+    refused = client.call(dict(op="init", lineage_id="lineage-a", subject_id="subject-a"), 2)
+    assert refused["reasons"] == ["migration_required"]
+    assert client.call(dict(op="inspect"), 2)["reasons"] == ["migration_required"]
+
+
+def test_router_routes_fresh_pass_and_invalid_policy_by_cause() -> None:
+    bullets = _setting_bullets()
+    kept = [line for line in bullets if "keeps the setting: recover" in line]
+    assert kept == [SETTING_KEPT_BULLET]
+    for reason in ("migration_required", "lock_contention", "invalid_counter"):
+        assert reason in SETTING_KEPT_BULLET, reason
+    assert all("fresh_pass_required" not in line for line in kept)
+    assert SETTING_FRESH_PASS_BULLET in bullets and SETTING_LEDGER_POLICY_BULLET in bullets
+    assert [line for line in bullets if "fresh_pass_required" in line and "not a refusal" in line] == [
+        SETTING_FRESH_PASS_BULLET]
+    order = [bullets.index(line) for line in (SETTING_INVALID_BULLET, SETTING_LEDGER_POLICY_BULLET,
+                                              SETTING_FRESH_PASS_BULLET, SETTING_KEPT_BULLET)]
+    assert order == sorted(order)
+    assert "no ledger existed" in SETTING_INVALID_BULLET
+    skill = " ".join((SCRIPT.parent.parent / "skills/cc10x-router/SKILL.md").read_text().split())
+    assert "such as `fresh_pass_required`, `migration_required`" not in skill
+    budget = " ".join((SCRIPT.parent.parent / "skills/cc10x-router/references/review-budget.md").read_text().split())
+    step3 = budget[budget.index("3. Retry `init`"):budget.index("4. Retry the original request")]
+    assert step3.count("`fresh_pass_required`-only result of an `init` that passed the policy setting is not a "
+                       "refusal") == 1
+    assert "it enters no self-recovery" in step3
+    assert "from an existing ledger it is an accounting conflict and goes to step 5" in step3
 
 
 def test_auto_extension_policy_is_kept_on_init_retry_after_migration_required(tmp_path: Path) -> None:
