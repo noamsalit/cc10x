@@ -26,6 +26,9 @@
 Review work now uses a persistent, finite allowance shared across related workflows.
 See the [budget protocol](plugins/cc10x/skills/cc10x-router/references/review-budget.md)
 for defaults, scoped extensions, migration and the local enforcement boundary.
+The optional standing policy is off by default. A lineage gets it only when it is
+initialized with the `REVIEW_BUDGET_POLICY` session setting; the CLI enforces its
+ceilings, and it never bypasses a progress checkpoint.
 
 ---
 

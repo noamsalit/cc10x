@@ -2,10 +2,10 @@
 
 ## [12.12.0] — Standing budget policy
 
-- Added an optional `auto_extension` block to the ledger policy, set only at
-  `init` and immutable afterwards. When enabled, `extend` accepts
-  `authorization_kind: "policy"` with `authorization_ref: "policy.auto_extension"`
-  after a progress checkpoint, within cumulative per-lineage ceilings on units and
+- Added an optional `auto_extension` block to the ledger policy, off by default
+  and set only at `init` for a new lineage; it is immutable afterwards. When
+  enabled, `extend` accepts `authorization_kind: "policy"` with
+  `authorization_ref: "policy.auto_extension"` after a progress checkpoint, within cumulative per-lineage ceilings on units and
   on each review lane; base allowance and grants of every kind count toward them.
   New blocked reasons `auto_extension_disabled` and `auto_extension_ceiling`;
   results on ledgers with an enabled block carry `auto_extension` evidence and
