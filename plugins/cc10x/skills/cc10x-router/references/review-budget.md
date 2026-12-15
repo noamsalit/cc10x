@@ -50,7 +50,12 @@ before raising a user gate, in this order:
    without a retry.
    `init` refuses such a workflow with `already_initialized`, and `join` either
    repeats the committed membership or refuses with `membership_mismatch`, so
-   neither is the recovery there.
+   neither is the recovery there. An `init` answered with `already_initialized`
+   on such a workflow is a resume, not a refusal: run this `reconcile`; when it
+   returns `allowed`, or `blocked` with only `fresh_pass_required`, copy its
+   projection, end recovery without step 4, and report as for a resumed lineage
+   (`standing policy setting not used`, SKILL.md "Budget policy setting"); any
+   other result goes to step 5 as above.
 3. Retry `init`, `join` or migration only when the workflow artifact holds no
    projection mirror: retry `init` with the original `lineage_id` and
    `subject_id` in the original state root, or retry `join` with the original
@@ -60,7 +65,14 @@ before raising a user gate, in this order:
    an `allowed` result, or of a `fresh_pass_required`-only result that carries
    one, and end recovery without step 4. If that retry is refused, or returns
    `fresh_pass_required` with `projection: null`, go to step 5; step 4 never
-   re-runs that `init`. An `init` refused with `invalid_policy` is not a
+   re-runs that `init`. That rule does not cover an `invalid_policy` result
+   when no ledger existed at the ledger path before the call: the CLI checks
+   `migration_required` before it validates the policy, so on a workflow with
+   history a nested policy fault first surfaces on the retry that carries
+   migration evidence. SKILL.md "Budget policy setting" owns that outcome; its
+   one fallback `init` without the policy block keeps the original
+   `lineage_id`, `subject_id` and migration evidence and is not a self-recovery
+   retry. An `init` refused with `invalid_policy` is not a
    recovery case when no ledger existed at its ledger path before the call
    (SKILL.md "Budget policy setting" owns that outcome); from an existing
    ledger it is an accounting conflict and goes to step 5. A
@@ -72,16 +84,22 @@ before raising a user gate, in this order:
    record it with that reason and go to step 5; a retry returns the same
    result. Any other refusal of such an `init` follows this
    order with the setting kept: a retry repeats the original `init.policy`, and
-   self-recovery never retries it without its policy block.
+   self-recovery never retries it without its policy block. This does not
+   forbid the one SKILL.md fallback `init` after an invalid setting, which is
+   not a self-recovery retry.
 4. Retry the original request once with the original `lineage_id`, `subject_id`
-   and request IDs.
+   and request IDs. Step 4 never re-runs an `init` that returned
+   `already_initialized`.
 5. If it still fails, or a step above sends recovery here, record the exact
    reason, continue only work that needs no new reservation, report it, and
    stop once; never retry it.
 
 Copy a `projection` into the artifact only from an `allowed` result, or from a
-`blocked` result whose only reason is `fresh_pass_required` (the
-imported-opening case under "CLI and storage"). A blocked `inspect` result only
+`blocked` result whose only reason is `fresh_pass_required` (its projection is
+the ledger's current state, also on a ledger without source references, and
+copying it lowers no charge; with source references the imported-opening rules
+under "CLI and storage" apply, and without them the next reservation refuses
+with `fresh_pass_required`, which goes to step 5). A blocked `inspect` result only
 supplies the reasons for step 1. Any other blocked `reconcile`, `init` or `join`
 result that carries a projection is diagnostic only: never copy it; go to
 step 5 and never retry. A result without a projection leaves the mirror
