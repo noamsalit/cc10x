@@ -32,7 +32,11 @@ retain lineage, subject and source ledger. A genuinely different subject needs
 recorded scope rationale and still shares lineage units. Preserve QA `source_wf`;
 budget membership separately uses `source_workflow_uuid`.
 
-**Self-recovery.** On a ledger refusal (`accounting_conflict`,
+**Self-recovery.** An `invalid_policy` returned by any op (`init`, `reserve`,
+`inspect`, `reconcile`, `checkpoint` or another) on an existing ledger comes
+from the committed ledger: it is an accounting conflict, so record it with that
+reason and go to step 5, with no setting blame and no fallback `init`. On a
+ledger refusal (`accounting_conflict`,
 `migration_required`, `projection_stale` or a failed ledger write), recover
 before raising a user gate, in this order:
 
@@ -53,14 +57,20 @@ before raising a user gate, in this order:
    source workflow for an interrupted cross-root join; import unledgered history
    through `migration` only with corroborated evidence. When the refused
    request was that `init`, this retry is its one retry: copy the projection of
-   an `allowed` or `fresh_pass_required`-only result and end recovery without
-   step 4. An `init` refused with `invalid_policy` is not a recovery case when
-   no ledger existed at its ledger path before the call (SKILL.md "Budget
-   policy setting" owns that outcome); from an existing ledger it is an
-   accounting conflict and goes to step 5. A `fresh_pass_required`-only result
-   of an `init` that passed the policy setting is not a refusal: copy its
-   projection and continue under "CLI and storage", with the setting in force;
-   it enters no self-recovery. Any other refusal of such an `init` follows this
+   an `allowed` result, or of a `fresh_pass_required`-only result that carries
+   one, and end recovery without step 4. If that retry is refused, or returns
+   `fresh_pass_required` with `projection: null`, go to step 5; step 4 never
+   re-runs that `init`. An `init` refused with `invalid_policy` is not a
+   recovery case when no ledger existed at its ledger path before the call
+   (SKILL.md "Budget policy setting" owns that outcome); from an existing
+   ledger it is an accounting conflict and goes to step 5. A
+   `fresh_pass_required`-only result of an `init` that passed the policy
+   setting is not a refusal when it carries a projection: copy its projection
+   and continue under "CLI and storage", with the setting in force; it enters
+   no self-recovery. A `fresh_pass_required` result with `projection: null` (an
+   opening without source references) wrote nothing and is a closure conflict:
+   record it with that reason and go to step 5; a retry returns the same
+   result. Any other refusal of such an `init` follows this
    order with the setting kept: a retry repeats the original `init.policy`, and
    self-recovery never retries it without its policy block.
 4. Retry the original request once with the original `lineage_id`, `subject_id`

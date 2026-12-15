@@ -1816,14 +1816,17 @@ SETTING_INVALID_BULLET = (
     "it silently.")
 
 SETTING_LEDGER_POLICY_BULLET = (
-    "- An `invalid_policy` from an `init` that found a ledger there comes from the committed ledger, not the "
-    "setting: it is an accounting conflict, so go to step 5 of the review-budget.md self-recovery order; report "
-    "no `policy setting invalid` and run no fallback `init`.")
+    "- An `invalid_policy` from an `init` that found a ledger there, or from any other op on an existing ledger, "
+    "comes from the committed ledger, not the setting: it is an accounting conflict, so go to step 5 of the "
+    "review-budget.md self-recovery order; report no `policy setting invalid` and run no fallback `init`.")
 
 SETTING_FRESH_PASS_BULLET = (
-    "- A `fresh_pass_required`-only result of an `init` that passed the setting is not a refusal: copy its "
-    "projection and continue under the imported-opening rules in review-budget.md \"CLI and storage\", with the "
-    "setting in force; it enters no self-recovery.")
+    "- A `fresh_pass_required`-only result of an `init` that passed the setting is not a refusal when it carries "
+    "a projection: copy its projection and continue under the imported-opening rules in review-budget.md \"CLI "
+    "and storage\", with the setting in force; it enters no self-recovery. A `fresh_pass_required` result with "
+    "`projection: null` (an opening without source references) wrote nothing and is a closure conflict: record "
+    "it with that reason and go to step 5 of the review-budget.md self-recovery order; a retry returns the same "
+    "result.")
 
 SETTING_KEPT_BULLET = (
     "- Every other refusal of an `init` that passed the setting, such as `migration_required`, "
@@ -1831,12 +1834,13 @@ SETTING_KEPT_BULLET = (
     "order.")
 
 SETTING_REPORT_BULLET = (
-    "- When an allowed `init` or `join` result, or a copied `fresh_pass_required`-only result, carries an enabled "
-    "`auto_extension` block, record `standing policy applied (digest <auto_extension.evidence_digest>)` in "
-    "`## Decisions` and report it in the first brief. When it carries no `auto_extension` (the CLI omits it for an "
-    "absent or disabled block), record and report `standing policy: none in force`. For one result, these two "
-    "reports and `policy setting invalid` are mutually exclusive, and the `init` that follows an invalid setting "
-    "reports only `policy setting invalid`.")
+    "- When a result whose projection was copied (an allowed `init` or `join` result, or a "
+    "`fresh_pass_required`-only result that carries a projection) carries an enabled `auto_extension` block, "
+    "record `standing policy applied (digest <auto_extension.evidence_digest>)` in `## Decisions` and report it "
+    "in the first brief. When it carries no `auto_extension` (the CLI omits it for an absent or disabled block), "
+    "record and report `standing policy: none in force`. A result with `projection: null` reports neither; only "
+    "its step-5 record is reported. For one result, these two reports and `policy setting invalid` are mutually "
+    "exclusive, and the `init` that follows an invalid setting reports only `policy setting invalid`.")
 
 SETTING_BLOCK = " ".join([
     "Budget policy setting:",
@@ -1874,7 +1878,10 @@ CHANGELOG_RECOVERY_CLAUSE = (
 
 PINNED_CLAUSES = {
     "skills/cc10x-router/references/review-budget.md": [
-        "budget membership separately uses `source_workflow_uuid`. **Self-recovery.** On a ledger refusal "
+        "budget membership separately uses `source_workflow_uuid`. **Self-recovery.** An `invalid_policy` returned "
+        "by any op (`init`, `reserve`, `inspect`, `reconcile`, `checkpoint` or another) on an existing ledger comes "
+        "from the committed ledger: it is an accounting conflict, so record it with that reason and go to step 5, "
+        "with no setting blame and no fallback `init`. On a ledger refusal "
         "(`accounting_conflict`, `migration_required`, `projection_stale` or a failed ledger write), recover before "
         "raising a user gate, in this order: 1. `inspect` the ledger and record its exact reasons; without a "
         "projection mirror, `inspect` only returns `migration_required`, so record the original refusal reason "
@@ -1888,12 +1895,17 @@ PINNED_CLAUSES = {
         "`subject_id` in the original state root, or retry `join` with the original source workflow for an "
         "interrupted cross-root join; import unledgered history through `migration` only with corroborated "
         "evidence. When the refused request was that `init`, this retry is its one retry: copy the projection of "
-        "an `allowed` or `fresh_pass_required`-only result and end recovery without step 4. An `init` refused "
+        "an `allowed` result, or of a `fresh_pass_required`-only result that carries one, and end recovery without "
+        "step 4. If that retry is refused, or returns `fresh_pass_required` with `projection: null`, go to step 5; "
+        "step 4 never re-runs that `init`. An `init` refused "
         "with `invalid_policy` is not a recovery case when no ledger existed at its ledger path before the call "
         "(SKILL.md \"Budget policy setting\" owns that outcome); from an existing ledger it is an accounting "
         "conflict and goes to step 5. A `fresh_pass_required`-only result of an `init` that passed the policy "
-        "setting is not a refusal: copy its projection and continue under \"CLI and storage\", with the setting "
-        "in force; it enters no self-recovery. Any other refusal of such an `init` follows this order with the "
+        "setting is not a refusal when it carries a projection: copy its projection and continue under \"CLI and "
+        "storage\", with the setting in force; it enters no self-recovery. A `fresh_pass_required` result with "
+        "`projection: null` (an opening without source references) wrote nothing and is a closure conflict: record "
+        "it with that reason and go to step 5; a retry returns the same result. Any other refusal of such an "
+        "`init` follows this order with the "
         "setting kept: a retry repeats the original `init.policy`, and self-recovery never retries it without its "
         "policy block. 4. Retry the original request once with the original `lineage_id`, "
         "`subject_id` and request IDs. 5. If it still fails, or a step above sends recovery here, record the exact "
@@ -2256,3 +2268,45 @@ def test_auto_extension_policy_is_kept_on_init_retry_after_migration_required(tm
     assert retried["auto_extension"]["evidence_digest"] == digest(block)
     ledger = json.loads(Path(retried["projection"]["ledger_path"]).read_text())
     assert ledger["policy"]["auto_extension"] == block
+
+
+def test_init_fresh_pass_without_source_refs_has_no_projection_or_ledger(tmp_path: Path) -> None:
+    client = Client(tmp_path, artifact={"workflow_uuid": "wf-a", "planning_review_status": "passed"},
+                    initialize=False)
+    request = dict(op="init", lineage_id="lineage-a", subject_id="subject-a",
+                   policy={"auto_extension": auto_extension_block(max_total_units=41)})
+    result = client.call(request, 2)
+    assert (result["status"], result["reasons"]) == ("blocked", ["fresh_pass_required"])
+    assert result["projection"] is None and "auto_extension" not in result
+    assert not (client.root / "budgets" / "lineage-a.json").exists()
+    retried = client.call(request, 2)
+    assert (retried["reasons"], retried["projection"]) == (["fresh_pass_required"], None)
+    assert not (client.root / "budgets" / "lineage-a.json").exists()
+
+
+def test_router_routes_projectionless_fresh_pass_and_refused_retry_to_step5() -> None:
+    bullets = _setting_bullets()
+    assert [line for line in bullets if "`projection: null`" in line] == [SETTING_FRESH_PASS_BULLET,
+                                                                           SETTING_REPORT_BULLET]
+    assert "go to step 5 of the review-budget.md self-recovery order; a retry returns the same result." in (
+        SETTING_FRESH_PASS_BULLET)
+    assert "A result with `projection: null` reports neither" in SETTING_REPORT_BULLET
+    assert "or from any other op on an existing ledger" in SETTING_LEDGER_POLICY_BULLET
+    joined = " ".join(bullets)
+    for absent in ("that passed the setting is not a refusal: copy",
+                   "or a copied `fresh_pass_required`-only result, carries"):
+        assert absent not in joined, absent
+    budget = " ".join((SCRIPT.parent.parent / "skills/cc10x-router/references/review-budget.md").read_text().split())
+    step3 = budget[budget.index("3. Retry `init`"):budget.index("4. Retry the original request")]
+    for needle in ("If that retry is refused, or returns `fresh_pass_required` with `projection: null`, go to "
+                   "step 5; step 4 never re-runs that `init`.",
+                   "is not a refusal when it carries a projection",
+                   "`projection: null` (an opening without source references) wrote nothing and is a closure "
+                   "conflict: record it with that reason and go to step 5; a retry returns the same result."):
+        assert step3.count(needle) == 1, needle
+    for absent in ("an `allowed` or `fresh_pass_required`-only result and end recovery",
+                   "setting is not a refusal: copy"):
+        assert absent not in budget, absent
+    intro = budget[budget.index("**Self-recovery.**"):budget.index("1. `inspect`")]
+    assert intro.index("An `invalid_policy` returned by any op") < intro.index("On a ledger refusal")
+    assert "with no setting blame and no fallback `init`" in intro
